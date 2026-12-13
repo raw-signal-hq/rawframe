@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """RawFrame local render engine - HTTP front end for the RIFE + NVENC chain.
 
-Listens on 127.0.0.1:8798 only. Nothing leaves the machine.
+Listens on 127.0.0.1 only (HOST and DEFAULT_PORT below). Nothing leaves the machine.
 
 Renders are jobs: the video is handed over once, the render then belongs to the app and goes on
 whatever happens to the caller (a closed tab, a dropped connection). The finished file is saved
@@ -64,7 +64,8 @@ VERSION = "2.4.1"
 OUTPUT_DIR = Path(os.environ.get("RAWFRAME_OUTPUT_DIR") or Path.home() / "Videos" / "RawFrame")
 CLIP_TYPES = {".mp4", ".mov", ".m4v"}
 HOST = "127.0.0.1"
-PORT = int(os.environ.get("RAWFRAME_PORT") or 8798)  # the extension talks to 8798; another port is for tests only
+DEFAULT_PORT = 8798  # the one port the extension talks to (extension/contract.js: APP_PORT)
+PORT = int(os.environ.get("RAWFRAME_PORT") or DEFAULT_PORT)  # another port is for tests only
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 ALLOWED_ORIGINS = {"https://www.tiktok.com"}
 MODES = (60, 120)
@@ -516,7 +517,7 @@ def options():
     """Everything a front end needs to offer the same choices as this engine, and the choices in force."""
     current, at = current_options()
     return {"fps": list(MODES), "models": list_models(), "default_model": DEFAULT_MODEL,
-            "encoders": list(ENCODERS), "default_encoder": "h264_nvenc",
+            "encoders": list(ENCODERS), "default_encoder": OPTION_DEFAULTS["encoder"],
             "cq": {"min": MIN_CQ, "max": MAX_CQ, "default": DEFAULT_CQ},
             "coremedia": {"values": [0, 1], "default": 0},
             "current": current, "updated": at}
@@ -524,8 +525,22 @@ def options():
 
 # The one set of options the app's window and the extension's popup both show and change.
 OPTIONS_LOCK = threading.Lock()
-OPTIONS = {"fps": "120", "model": DEFAULT_MODEL, "encoder": "h264_nvenc", "cq": DEFAULT_CQ, "coremedia": 0}
+OPTION_DEFAULTS = {"fps": "120", "model": DEFAULT_MODEL, "encoder": "h264_nvenc", "cq": DEFAULT_CQ, "coremedia": 0}
+OPTIONS = dict(OPTION_DEFAULTS)
 OPTIONS_AT = 0  # when they were last changed, ms since 1970; the newer side wins when two disagree
+
+
+JOB_ID = r"[A-Za-z0-9_-]{1,64}"  # a job's id; the extension's own ids are a subset (no "_")
+ERROR_CODES = ("BAD_REQUEST", "CANCELLED", "ENHANCE_FAILED", "FORBIDDEN", "INVALID_VIDEO", "METHOD_NOT_ALLOWED",
+               "NOT_FOUND", "NOT_READY", "UNKNOWN_JOB", "VERIFY_FAILED")  # every "error" / job code this engine answers with
+
+
+def contract():
+    """What the extension has to agree with (its side is extension/contract.js).
+    tests/contract.test.mjs holds the two against each other."""
+    return {"host": HOST, "port": DEFAULT_PORT, "version": VERSION, "origins": sorted(ALLOWED_ORIGINS),
+            "fps": list(MODES), "encoders": list(ENCODERS), "cq": {"min": MIN_CQ, "max": MAX_CQ, "default": DEFAULT_CQ},
+            "options": dict(OPTION_DEFAULTS), "stages": list(STAGES_KNOWN), "errors": list(ERROR_CODES), "job_id": JOB_ID}
 
 
 def clean_options(raw, base):
@@ -555,7 +570,7 @@ def clean_options(raw, base):
 def load_options():
     """Read the saved options (settings.json) into OPTIONS."""
     global OPTIONS, OPTIONS_AT
-    defaults = {"fps": "120", "model": DEFAULT_MODEL, "encoder": "h264_nvenc", "cq": DEFAULT_CQ, "coremedia": 0}
+    defaults = dict(OPTION_DEFAULTS)
     try:
         stored = json.loads(SETTINGS.read_text(encoding="utf-8"))
         saved_at = int(stored.get("updated") or SETTINGS.stat().st_mtime * 1000)
@@ -1379,7 +1394,7 @@ class Handler(BaseHTTPRequestHandler):
         log.info("[%s] received %s, %d bytes, %s", job.id, name, received, json.dumps(spec))
         return job
 
-    JOB_PATH = re.compile(r"/jobs/([A-Za-z0-9_-]{1,64})(/file|/cancel)?")
+    JOB_PATH = re.compile(r"/jobs/(" + JOB_ID + r")(/file|/cancel)?")
 
     # -- routes ----------------------------------------------------------
     def do_OPTIONS(self):
@@ -1468,7 +1483,7 @@ class Handler(BaseHTTPRequestHandler):
             # The caller may name the job itself, so a request whose answer got lost can be asked
             # about (GET /jobs/<id>) instead of being sent a second time.
             job_id = (query.get("id") or [""])[0] or None
-            if job_id and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
+            if job_id and not re.fullmatch(JOB_ID, job_id):
                 return self.refuse(400, "BAD_REQUEST", "id must be 1-64 characters of A-Z a-z 0-9 _ -.")
             known = find_job(job_id) if job_id else None
             if known:  # already here: the first request arrived, only its answer was lost
@@ -1484,7 +1499,7 @@ class Handler(BaseHTTPRequestHandler):
         # The older form: one request that waits for its render. It is a job like any other, so the
         # render goes on (and the file is kept) when the caller goes away before the answer.
         job_id = (query.get("id") or [""])[0] or uuid.uuid4().hex
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
+        if not re.fullmatch(JOB_ID, job_id):
             return self.refuse(400, "BAD_REQUEST", "id must be 1-64 characters of A-Z a-z 0-9 _ -.")
         if (query.get("mode") or ["120"])[0] not in {str(m) for m in MODES}:
             return self.refuse(400, "BAD_REQUEST", "mode must be 120 or 60.")

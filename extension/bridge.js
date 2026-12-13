@@ -2,7 +2,7 @@
  * RawFrame — bridge to the desktop app.
  *
  * A hidden frame of the extension's own origin that content.js places on the TikTok upload page.
- * Requests to the RawFrame app (127.0.0.1:8798) are made from here, so they come from the
+ * Requests to the RawFrame app (contract.js: APP) are made from here, so they come from the
  * extension and not from tiktok.com: the browser asks for no local-network permission on TikTok,
  * and the app sees a chrome-extension:// caller. Videos travel as Blobs (never copied into text).
  *
@@ -18,15 +18,16 @@
 (() => {
   "use strict";
 
-  const APP = "http://127.0.0.1:8798";
-  const PARENT = "https://www.tiktok.com";
+  const C = RawFrameContract; // contract.js, loaded by bridge.html before this file
+  const APP = C.APP;
+  const PARENT = C.UPLOAD_ORIGIN;
   const secret = window.location.hash.slice(1);
-  const KEY = /^[a-f0-9]{48}$/;
-  const KEY_LIFE = 30000;
-  const ID = /^[A-Za-z0-9-]{1,64}$/;
-  const MODEL = /^[A-Za-z0-9_.-]{1,64}$/;
-  const ENCODERS = ["h264_nvenc", "hevc_nvenc", "libx264"];
-  const NAME = /^[^\\/:*?"<>|\u0000-\u001f]{1,200}$/; // a plain Windows file name, no path
+  const KEY = C.BRIDGE_KEY;
+  const KEY_LIFE = C.BRIDGE_KEY_LIFE;
+  const ID = C.JOB_ID;
+  const MODEL = C.MODEL;
+  const ENCODERS = C.ENCODERS;
+  const NAME = C.FILE_NAME; // a plain Windows file name, no path
 
   // true only when the key in the address was registered by the content script; claimed once
   const trusted = (async () => {

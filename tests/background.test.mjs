@@ -101,8 +101,11 @@ const fakeFetch = async (url, init = {}) => {
   return { ok: true, status: 200, json: async () => ({ current: { ...app.current }, updated: app.updated }) };
 };
 
-vm.runInNewContext(readFileSync(join(here, "..", "extension", "background.js"), "utf8"),
+const worker = vm.createContext(
   { chrome, fetch: fakeFetch, AbortSignal, setTimeout, encodeURIComponent, console, Promise, Number, String, Array, Boolean, Error, Object, JSON, Date });
+// the worker's own importScripts: the named file of the extension runs in the worker's scope (it loads contract.js)
+worker.importScripts = (...files) => files.forEach((file) => vm.runInContext(readFileSync(join(here, "..", "extension", file), "utf8"), worker));
+vm.runInContext(readFileSync(join(here, "..", "extension", "background.js"), "utf8"), worker);
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
 const ask = (message, sender = { id: chrome.runtime.id }) =>
@@ -162,7 +165,7 @@ tabs[5] = { id: 5, url: UPLOAD, status: "complete", hasContent: false };
 await listeners.updated(5, { url: UPLOAD }, tabs[5]);
 const put = scripts.filter((call) => call.target.tabId === 5 && call.files);
 check("lock: in-app navigation to the upload page gets hooks (page world) and the content script",
-  put.length === 2 && put[0].world === "MAIN" && put[0].files.join() === "hooks.js" && put[1].files.join() === "mp4.js,content.js" && !put[1].world,
+  put.length === 2 && put[0].world === "MAIN" && put[0].files.join() === "hooks.js" && put[1].files.join() === "contract.js,mp4.js,content.js" && !put[1].world,
   JSON.stringify(put.map((call) => [call.world || "ISOLATED", call.files])));
 await listeners.updated(5, { status: "complete" }, tabs[5]);
 check("lock: a tab that has the scripts is not given them twice", scripts.filter((call) => call.target.tabId === 5 && call.files).length === 2);

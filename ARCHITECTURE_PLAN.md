@@ -127,7 +127,22 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
 | 3.5 Temp, disk, logs | `service.py` | Owner file (pid, port) in each `rawframe_*` folder; sweep by dead pid, never a live one; timed purge of finished sources; free-space check before extract and upload (`NO_SPACE`, added to the contract); atomic `settings.json`; rotating log. | new `tests/temp_test.py` |
 | 3.6 Port | `service.py` | `port_owner` requires `app == "RawFrame"`; exclusive bind; log a warning when the port is not 8798. | new case: a stand-in server with a `busy` key is "other" |
 
-## 5. Open questions for the user
+## 5. Progress
+
+- **2.1 done** (branch `phase2-contracts`). `extension/contract.js` is the one definition; `background.js`,
+  `bridge.js`, `content.js` and `popup.js` take everything from it; `service.py` has `DEFAULT_PORT`,
+  `OPTION_DEFAULTS`, `JOB_ID`, `ERROR_CODES` and `contract()`. No behaviour change: content.js still
+  picks the same nine settings (F1 is untouched, it is step 2.2).
+  - Different from the table: `hooks.js` does not load the contract. It runs in the page's own world,
+    and a global there would be visible to the page. It keeps its own upload-page test, and
+    `tests/contract.test.mjs` requires it to equal the contract's character for character.
+  - Two existing test lines were adapted, counts unchanged: `background.test.mjs` (the worker gets
+    `importScripts`; the injected file list now starts with `contract.js`) and `method.test.mjs`
+    (`lockOf` follows a script to the contract when the test is no longer typed out in it).
+  - New suite: `node tests/contract.test.mjs`, 37 checks. Six planted faults (old scripts, changed
+    port, misspelt message, undeclared error code, removed encoder, loosened hooks test) were each caught.
+
+## 6. Open questions for the user
 
 - F1: confirm the option should work as HANDOFF describes (the fix changes what a render does when it is on).
 - 2.7: is the file split wanted, or is the contract module enough?

@@ -16,20 +16,16 @@
   window.__rawframeContent = true;
 
   const SOURCE = "rawframe";
-  const ENHANCER = "http://127.0.0.1:8798";
-  const DEFAULTS = {
-    enabled: false,
-    mode: "patch", // "patch" | "gpu" | "direct"
-    gpuFps: 120, // 120 | 60
-    gpuModel: "", // "" = the app's default RIFE model
-    gpuEncoder: "h264_nvenc", // "h264_nvenc" | "hevc_nvenc" | "libx264"
-    gpuCq: 19, // 14 (best) .. 28 (smallest)
-    gpuFallback: true,
-    badge: true,
-    badgeMin: false
-  };
-  // The only page RawFrame acts on (same test as hooks.js).
-  const UPLOAD_PATH = /^\/(?:tiktokstudio\/upload|creator-center\/upload)(?:\/|$)/;
+  const C = RawFrameContract; // contract.js, loaded before this file
+  const MSG = C.MESSAGES;
+  const ENHANCER = C.APP;
+  // The settings this script reads out of chrome.storage, with their values before the user
+  // changes them. (gpuCoreMedia is not among them: ARCHITECTURE_PLAN.md F1, step 2.2.)
+  const DEFAULTS = Object.fromEntries(
+    ["enabled", "mode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuFallback", "badge", "badgeMin"].map((key) => [key, C.SETTINGS[key]])
+  );
+  // The only page RawFrame acts on (hooks.js carries the same test).
+  const UPLOAD_PATH = C.UPLOAD_PATH;
   const MODE_LABEL = { patch: "Patch", gpu: "GPU", direct: "Direct" };
   // The original's "Enhanced" mode: an H.265 render. It also blocks TikTok's local video SDK
   // and holds the audience on Friends (see `sdk` and `lock`).
@@ -70,7 +66,7 @@
     if (now === reported) return;
     reported = now;
     try {
-      chrome.runtime.sendMessage({ type: "rf:tabState", uploadPage: onUploadPage(), armed: armed() }, () => void chrome.runtime.lastError);
+      chrome.runtime.sendMessage({ type: MSG.tabState, uploadPage: onUploadPage(), armed: armed() }, () => void chrome.runtime.lastError);
     } catch (_) {}
   }
 
@@ -108,11 +104,11 @@
         route: app.route(),
         last: badge.summary()
       });
-    if (message.type === "rf:ping") reply();
-    else if (message.type === "rf:uploadClip") {
+    if (message.type === MSG.ping) reply();
+    else if (message.type === MSG.uploadClip) {
       uploadClip(String(message.name || "")).then(respond);
       return true;
-    } else if (message.type === "rf:selftest") {
+    } else if (message.type === MSG.selftest) {
       inject.check().then(reply);
       return true; // the answer comes after the check
     }
@@ -697,10 +693,10 @@
   function renderParams(id, name) {
     const plain = String(name || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 120) || "video.mp4";
     const params = { id, name: plain, fps: settings.gpuFps === 60 ? "60" : "120" };
-    if (/^[A-Za-z0-9_.-]{1,64}$/.test(settings.gpuModel || "")) params.model = settings.gpuModel;
-    if (["h264_nvenc", "hevc_nvenc", "libx264"].includes(settings.gpuEncoder)) params.encoder = settings.gpuEncoder;
+    if (C.MODEL.test(settings.gpuModel || "")) params.model = settings.gpuModel;
+    if (C.ENCODERS.includes(settings.gpuEncoder)) params.encoder = settings.gpuEncoder;
     const cq = Math.round(Number(settings.gpuCq));
-    if (cq >= 14 && cq <= 28) params.cq = String(cq);
+    if (cq >= C.CQ.min && cq <= C.CQ.max) params.cq = String(cq);
     params.coremedia = settings.gpuCoreMedia ? "1" : "0";
     return params;
   }
@@ -709,7 +705,7 @@
   async function syncOptions() {
     if (!alive()) return;
     try {
-      const reply = await chrome.runtime.sendMessage({ type: "rf:syncOptions" });
+      const reply = await chrome.runtime.sendMessage({ type: MSG.syncOptions });
       if (!reply || !reply.ok || !reply.settings) return;
       for (const key of Object.keys(reply.settings)) if (key in DEFAULTS) settings[key] = reply.settings[key];
     } catch (_) {}
@@ -725,7 +721,7 @@
     pending() {
       try {
         const saved = JSON.parse(sessionStorage.getItem(JOB_KEY) || "null");
-        const good = saved && typeof saved.name === "string" && /^[A-Za-z0-9-]{1,64}$/.test(saved.id) && Date.now() - Number(saved.at) < JOB_LIFE;
+        const good = saved && typeof saved.name === "string" && C.JOB_ID.test(saved.id) && Date.now() - Number(saved.at) < JOB_LIFE;
         return good ? saved : null;
       } catch (_) {
         return null;
@@ -771,7 +767,7 @@
           // a one-time key, registered with the background before the frame exists: bridge.js
           // serves only a frame that carries it, so a frame made by page script gets nothing
           const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
-          const granted = await chrome.runtime.sendMessage({ type: "rf:bridgeKey", key: secret });
+          const granted = await chrome.runtime.sendMessage({ type: MSG.bridgeKey, key: secret });
           if (!granted || !granted.ok) return finish(false);
           const url = chrome.runtime.getURL("bridge.html");
           host = document.createElement("div");
@@ -1350,7 +1346,7 @@
       new Promise((resolve) => {
         if (!alive()) return resolve(null);
         try {
-          chrome.runtime.sendMessage({ type: "rf:sdkSync" }, (reply) => resolve(chrome.runtime.lastError ? null : reply));
+          chrome.runtime.sendMessage({ type: MSG.sdkSync }, (reply) => resolve(chrome.runtime.lastError ? null : reply));
         } catch (_) {
           resolve(null);
         }

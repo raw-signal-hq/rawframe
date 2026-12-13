@@ -2,32 +2,22 @@
    - It works on one page only: on any tab that is not the TikTok upload page the switch is
      locked and the main button jumps to the upload tab.
    - The render options are the desktop app's: background.js keeps chrome.storage.local and
-     127.0.0.1:8798/options the same, in both directions (the side that changed last wins).
+     the app's /options the same, in both directions (the side that changed last wins).
    content.js reacts to every change in chrome.storage.local. */
 "use strict";
 
-const ENHANCER = "http://127.0.0.1:8798";
-const UPLOAD_URL =
-  "https://www.tiktok.com/login/qrcode?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fupload";
+const C = RawFrameContract; // contract.js, loaded by popup.html before this file
+const MSG = C.MESSAGES;
+const ENHANCER = C.APP;
+const UPLOAD_URL = C.UPLOAD_ENTRY;
 // Same test as the manifest, the background and the content script: the one page RawFrame acts on.
-const UPLOAD_PAGE = /^https:\/\/www\.tiktok\.com\/(?:tiktokstudio\/upload|creator-center\/upload)(?:[/?#]|$)/;
-const UPLOAD_MATCH = ["https://www.tiktok.com/tiktokstudio/upload*", "https://www.tiktok.com/creator-center/upload*"];
+const UPLOAD_PAGE = C.UPLOAD_URL;
+const UPLOAD_MATCH = [...C.UPLOAD_MATCH];
 
-const DEFAULTS = {
-  enabled: false,
-  mode: "patch", // what content.js runs: "patch" | "gpu" | "direct"
-  baseMode: "patch", // the app's target kept under Direct: "patch" | "gpu"
-  gpuFps: 120,
-  gpuModel: "",
-  gpuEncoder: "h264_nvenc",
-  gpuCq: 19,
-  gpuCoreMedia: false,
-  optionsAt: 0, // when a shared option (mode, model, encoder, quality) was last changed here, ms
-  gpuFallback: true,
-  badge: true,
-  statsUser: ""
-};
-const ENCODER_LABEL = { h264_nvenc: "H.264", hevc_nvenc: "H.265", libx264: "Software" };
+// The settings the popup reads out of chrome.storage, with their values before the user changes
+// them (the badge's folded state is the content script's alone).
+const DEFAULTS = Object.fromEntries(Object.entries(C.SETTINGS).filter(([key]) => key !== "badgeMin"));
+const ENCODER_LABEL = C.ENCODER_LABEL;
 const MODES = [
   { value: "120", label: "120 FPS" },
   { value: "60", label: "60 FPS" },
@@ -52,8 +42,8 @@ const engine = {
   synced: false,
   models: ["rife-v4.6", "rife-v4"],
   defaultModel: "rife-v4.6",
-  encoders: ["h264_nvenc", "hevc_nvenc", "libx264"],
-  cq: { min: 14, max: 28, default: 19 },
+  encoders: [...C.ENCODERS],
+  cq: { ...C.CQ },
   coremedia: false
 };
 // the tab this popup was opened on. locked: it is not the TikTok upload page
@@ -204,8 +194,8 @@ function render() {
   $("engineLine").textContent = !engine.checked
     ? "looking for the app…"
     : engine.online
-      ? `${engine.gpu || "GPU"}  ·  local engine 127.0.0.1:8798`
-      : "app not running  ·  127.0.0.1:8798";
+      ? `${engine.gpu || "GPU"}  ·  local engine ${C.APP_HOST}:${C.APP_PORT}`
+      : `app not running  ·  ${C.APP_HOST}:${C.APP_PORT}`;
 
   $("jobTab").dataset.tone = tab.kind;
   $("tabState").textContent = tab.state;
@@ -297,7 +287,7 @@ async function checkTab() {
   };
   const selftest = async () => {
     try {
-      return await chrome.tabs.sendMessage(active.id, { type: "rf:selftest" });
+      return await chrome.tabs.sendMessage(active.id, { type: MSG.selftest });
     } catch (_) {
       return null;
     }
@@ -305,7 +295,7 @@ async function checkTab() {
   let reply = await selftest();
   if (!reply || !reply.ok) {
     // TikTok came to this page without loading it: have the background put the scripts in
-    const fixed = await send({ type: "rf:ensure", tabId: active.id });
+    const fixed = await send({ type: MSG.ensure, tabId: active.id });
     if (fixed.ok && fixed.injected) {
       await new Promise((resolve) => setTimeout(resolve, 400));
       reply = await selftest();
@@ -381,7 +371,7 @@ async function checkEngine() {
   if (engine.online) {
     // both ways: what was changed here goes to the app, what was changed in the app comes here
     // (it arrives through chrome.storage, see the listener at the end of this file)
-    const synced = await send({ type: "rf:syncOptions" });
+    const synced = await send({ type: MSG.syncOptions });
     engine.synced = Boolean(synced.ok);
   }
   render();
@@ -416,7 +406,7 @@ async function findClip(event) {
   clip = null;
   if (!/^https:\/\/([\w-]+\.)?tiktok\.com\//i.test(url)) return setMsg(msg, "That is not a TikTok link.", "bad");
   setMsg(msg, "Looking up the video…");
-  const reply = await busyButton($("dlGo"), () => send({ type: "rf:videoInfo", url }));
+  const reply = await busyButton($("dlGo"), () => send({ type: MSG.videoInfo, url }));
   if (!reply.ok) return setMsg(msg, "Could not find that video. Check the link and try again.", "bad");
   clip = { ...reply, url };
   setCover($("dlCover"), reply.cover);
@@ -432,7 +422,7 @@ async function findClip(event) {
 async function saveFile(url, name) {
   const msg = $("dlMsg");
   if (!url) return setMsg(msg, "No file link for that one.", "bad");
-  const reply = await send({ type: "rf:download", url, filename: name });
+  const reply = await send({ type: MSG.download, url, filename: name });
   setMsg(msg, reply.ok ? "Download started." : "Download failed. Try again.", reply.ok ? "ok" : "bad");
 }
 
@@ -464,7 +454,7 @@ async function analyze(event) {
   $("stList").replaceChildren();
   if (!username) return setMsg(msg, "Type a TikTok username first.", "bad");
   setMsg(msg, "Reading recent videos… the first lookup can take up to a minute.");
-  const reply = await busyButton($("stGo"), () => send({ type: "rf:profileStats", username }));
+  const reply = await busyButton($("stGo"), () => send({ type: MSG.profileStats, username }));
   if (!reply.ok) {
     const text =
       {
@@ -586,7 +576,7 @@ async function sendClip(name) {
   }
   let reply = null;
   try {
-    reply = await chrome.tabs.sendMessage(tab.id, { type: "rf:uploadClip", name });
+    reply = await chrome.tabs.sendMessage(tab.id, { type: MSG.uploadClip, name });
   } catch (_) {}
   if (reply && reply.ok) {
     if (!tab.active) chrome.tabs.update(tab.id, { active: true });
@@ -656,7 +646,7 @@ function wire() {
   $("dlHd").addEventListener("click", async () => {
     if (!clip) return;
     setMsg($("dlMsg"), "Asking for the original file… this takes a few seconds.");
-    const reply = await busyButton($("dlHd"), () => send({ type: "rf:hdVideo", url: clip.url }));
+    const reply = await busyButton($("dlHd"), () => send({ type: MSG.hdVideo, url: clip.url }));
     if (!reply.ok || !reply.playUrl) return setMsg($("dlMsg"), "The original file is not available for this video.", "bad");
     saveFile(reply.playUrl, `rawframe_hd_${Date.now()}.mp4`);
   });
@@ -664,7 +654,7 @@ function wire() {
   $("stForm").addEventListener("submit", analyze);
   $("stMe").addEventListener("click", async () => {
     setMsg($("stMsg"), "Checking who is signed in…");
-    const reply = await send({ type: "rf:activeUser" });
+    const reply = await send({ type: MSG.activeUser });
     if (!reply.ok) return setMsg($("stMsg"), "No TikTok account is signed in in this browser.", "bad");
     $("stUser").value = "@" + reply.username;
     analyze();

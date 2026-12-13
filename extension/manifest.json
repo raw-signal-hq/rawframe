@@ -51,6 +51,7 @@
         "https://www.tiktok.com/creator-center/upload*"
       ],
       "js": [
+        "contract.js",
         "mp4.js",
         "content.js"
       ],

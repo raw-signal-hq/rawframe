@@ -3,10 +3,15 @@
  * what has to last is kept in chrome.storage.
  * - upload-page lock: puts the scripts into a tab that reaches the upload page without a page
  *   load, and shows on the toolbar icon whether this tab is armed (muted everywhere else)
- * - keeps the render options the same as the desktop app's (127.0.0.1:8798/options)
+ * - keeps the render options the same as the desktop app's (its /options)
  * - the cross-origin lookups the popup and the HD button need
  */
 "use strict";
+
+// ports, patterns, defaults and message names: one file, shared with every other script
+importScripts("contract.js");
+const C = RawFrameContract;
+const MSG = C.MESSAGES;
 
 const STATS_API = "https://tiktok-api-8czj.onrender.com/api/analyze";
 const TIKWM = "https://www.tikwm.com";
@@ -118,7 +123,7 @@ const SDK_RULE = {
 };
 
 async function syncSdkRule() {
-  const stored = await chrome.storage.local.get({ enabled: false, mode: "patch", gpuEncoder: "h264_nvenc" });
+  const stored = await chrome.storage.local.get({ enabled: C.SETTINGS.enabled, mode: C.SETTINGS.mode, gpuEncoder: C.SETTINGS.gpuEncoder });
   const block = Boolean(stored.enabled && stored.mode === "gpu" && stored.gpuEncoder === "hevc_nvenc");
   await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [SDK_RULE_ID], addRules: block ? [SDK_RULE] : [] });
   return { ok: true, block };
@@ -133,7 +138,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 /* ---- upload-page lock ------------------------------------------------------------- */
 
 // The one page RawFrame acts on (the manifest, hooks.js, content.js and the popup use the same test).
-const UPLOAD_TAB = /^https:\/\/www\.tiktok\.com\/(?:tiktokstudio\/upload|creator-center\/upload)(?:[/?#]|$)/;
+const UPLOAD_TAB = C.UPLOAD_URL;
 const ICONS = (name) => ({ 16: `icons/${name}16.png`, 48: `icons/${name}48.png`, 128: `icons/${name}128.png` });
 const tabKey = (tabId) => `tab:${tabId}`;
 
@@ -191,7 +196,7 @@ async function ensureInjected(tabId) {
     const [probe] = await chrome.scripting.executeScript({ target: { tabId }, func: () => Boolean(window.__rawframeContent) });
     if (probe && probe.result) return { ok: true, injected: false };
     await chrome.scripting.executeScript({ target: { tabId }, files: ["hooks.js"], world: "MAIN", injectImmediately: true });
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["mp4.js", "content.js"], injectImmediately: true });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["contract.js", "mp4.js", "content.js"], injectImmediately: true });
     return { ok: true, injected: true };
   } catch (error) {
     return { ok: false, error: String((error && error.message) || error) };
@@ -221,8 +226,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 /* ---- one set of render options, shared with the desktop app ---------------------- */
 
-const APP = "http://127.0.0.1:8798";
-const OPTION_DEFAULTS = { mode: "patch", baseMode: "patch", gpuFps: 120, gpuModel: "", gpuEncoder: "h264_nvenc", gpuCq: 19, gpuCoreMedia: false, optionsAt: 0 };
+const APP = C.APP;
+// the settings that are shared with the app, with their values before anything is chosen
+const SHARED = ["mode", "baseMode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "optionsAt"];
+const OPTION_DEFAULTS = Object.fromEntries(SHARED.map((key) => [key, C.SETTINGS[key]]));
 
 /** The extension's settings as the app names them. Direct is the popup's own; under it the app keeps the last target. */
 function toApp(local) {
@@ -285,7 +292,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // bridge.html can be framed by tiktok.com, so a frame proves nothing by itself. The content
 // script registers a one-time key here before it creates its frame, and bridge.js serves only
 // a frame whose address carries a registered key. Page script cannot send this message.
-const BRIDGE_KEY = /^[a-f0-9]{48}$/;
+const BRIDGE_KEY = C.BRIDGE_KEY;
 
 async function bridgeKey(key, sender) {
   if (!(await fromUploadPage(sender))) return { ok: false };
@@ -295,16 +302,16 @@ async function bridgeKey(key, sender) {
 }
 
 const HANDLERS = {
-  "rf:sdkSync": () => syncSdkRule(),
-  "rf:bridgeKey": (m, sender) => bridgeKey(m.key, sender),
-  "rf:tabState": (m, sender) => tabState(m, sender),
-  "rf:ensure": (m) => ensureInjected(Number(m.tabId)),
-  "rf:syncOptions": () => syncOptions(),
-  "rf:activeUser": () => activeUser(),
-  "rf:profileStats": (m) => profileStats(m.username),
-  "rf:videoInfo": (m) => videoInfo(m.url),
-  "rf:hdVideo": (m) => hdVideo(m.url),
-  "rf:download": (m) => download(m.url, m.filename)
+  [MSG.sdkSync]: () => syncSdkRule(),
+  [MSG.bridgeKey]: (m, sender) => bridgeKey(m.key, sender),
+  [MSG.tabState]: (m, sender) => tabState(m, sender),
+  [MSG.ensure]: (m) => ensureInjected(Number(m.tabId)),
+  [MSG.syncOptions]: () => syncOptions(),
+  [MSG.activeUser]: () => activeUser(),
+  [MSG.profileStats]: (m) => profileStats(m.username),
+  [MSG.videoInfo]: (m) => videoInfo(m.url),
+  [MSG.hdVideo]: (m) => hdVideo(m.url),
+  [MSG.download]: (m) => download(m.url, m.filename)
 };
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {

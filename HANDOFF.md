@@ -699,3 +699,29 @@ from `app/`, answers on 127.0.0.1:8798.
 
 **Exact next step**: user answers the three questions at the end of `ARCHITECTURE_PLAN.md`, then
 Phase 2 starts at step 2.1 (contract module), one step per commit.
+
+## Phase 2 step 2.1: contract module (2026-12-13, written 20:25)
+
+Branch `phase2-contracts` (local, not merged into `master`, nothing pushed).
+
+Files changed:
+- new `extension/contract.js`: app address, upload-page tests, encoders, CQ range, settings defaults,
+  request patterns, message names, stages, error codes. Frozen; global `RawFrameContract`.
+- `extension/manifest.json` (content script list starts with `contract.js`), `popup.html`,
+  `bridge.html` (script tag), `background.js` (`importScripts`, injects `contract.js` too),
+  `bridge.js`, `content.js`, `popup.js`: literals replaced by the contract. `hooks.js` unchanged.
+- `app/service.py`: `DEFAULT_PORT`, `OPTION_DEFAULTS`, `JOB_ID`, `ERROR_CODES`, `contract()`.
+  `app/RawFrame.pyw`: docstring only.
+- Tests: new `tests/contract.test.mjs`; `background.test.mjs` and `method.test.mjs` harness lines
+  adapted (see ARCHITECTURE_PLAN.md section 5). One-off patch script: `tests/tmp/apply_contract.py`.
+
+Passed: `node tests/method.test.mjs` 101/0, `node tests/background.test.mjs` 28/0,
+`RAWFRAME_PORT=8795 python tests/app_test.py` 47/0, `node tests/e2e.mjs` 98/0,
+`node tests/contract.test.mjs` 37/0. Popup header and the Download / Account stats views looked at
+in real Chrome (`tests/tmp/views_shot.mjs`): same as before, stats with 10 videos still 904 px.
+App restarted from `app/`, answers on 127.0.0.1:8798. The user has to reload the extension.
+
+Not done: F1 (the "Apple handler names" switch) is still broken on purpose; it is step 2.2 and
+changes what a render does, so it waits for the user's yes.
+
+**Exact next step**: user says whether to fix F1 (step 2.2, test first). Then 2.3.

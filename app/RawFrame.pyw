@@ -2,7 +2,7 @@
 
 Add videos from this PC, choose the target FPS / model / quality / encoder and watch the queue
 render; results are saved to Videos\\RawFrame. The same window runs the render server the
-RawFrame extension talks to on 127.0.0.1:8798 and lists the videos it sends, by name, with
+RawFrame extension talks to (service.HOST, service.PORT) and lists the videos it sends, by name, with
 progress, time left, Cancel and Retry. The options are the same ones the extension's popup shows:
 a change on either side appears on the other.
 Closing the window keeps the engine running in the notification area; Quit is in the icon's menu.

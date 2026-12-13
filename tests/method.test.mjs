@@ -297,9 +297,14 @@ try {
     JSON.stringify(manifest.content_scripts.map((entry) => entry.matches)));
   check("lock: the toolbar icon is the muted one unless a tab says otherwise",
     Object.values(manifest.action.default_icon).every((icon) => /^icons\/muted\d+\.png$/.test(icon)));
+  // a script either writes the test out itself (hooks.js, in the page's world) or takes it from contract.js
+  const contract = require(join(ext, "contract.js"));
   const lockOf = (file, name) => {
-    const found = new RegExp(`const ${name} = (/.+/);`).exec(readFileSync(join(ext, file), "utf8"));
-    return found ? new RegExp(found[1].slice(1, -1)) : null;
+    const source = readFileSync(join(ext, file), "utf8");
+    const found = new RegExp(`const ${name} = (/.+/);`).exec(source);
+    if (found) return new RegExp(found[1].slice(1, -1));
+    const taken = new RegExp(`const ${name} = C\\.(\\w+);`).exec(source);
+    return taken && contract[taken[1]] instanceof RegExp ? contract[taken[1]] : null;
   };
   const byPath = [["hooks.js", "UPLOAD_PATH"], ["content.js", "UPLOAD_PATH"]];
   const byUrl = [["background.js", "UPLOAD_TAB"], ["popup.js", "UPLOAD_PAGE"]];
