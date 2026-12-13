@@ -750,3 +750,25 @@ reloaded. To keep the old output, switch "Apple handler names" off in the popup.
 to be reloaded at `chrome://extensions`.
 
 **Exact next step**: step 2.3 (move the MP4 and probing code out of `service.py`, one box walker).
+
+## Phase 2 step 2.3: MP4 and probing code out of `service.py` (2026-12-13, written 20:52)
+
+Branch `phase2-contracts`. No behaviour change intended, none found.
+
+- Files changed: `app/service.py` (1655 -> 1265 lines; the moved code is imported back under the
+  same names), `tests/contract.test.mjs` (error codes read from all four engine files, still 37).
+- New files: `app/mp4patch.py` (boxes, tkhd patch, handler rename, one top-level box walker
+  `_top_boxes`), `app/media.py` (ffprobe, frame rate, colour), `app/errors.py` (`EnhanceError`).
+- Stayed in `service.py`: `verify_final`, scene cuts, jobs, options, HTTP, server.
+
+Passed: old-vs-new comparison (one-off `tests/tmp/compare_2_3.py`, old code kept in
+`tests/tmp/base-2.3/service_base.py`) on 21 real clips and 15 made-up broken files, 313 comparisons,
+0 different; method 101/0, background 28/0, contract 37/0, app_test 47/0, options_test.py 13/0,
+e2e 98/0, options.test.mjs 12/0. Failed: nothing. Not run: `tests/coremedia_ab.py`,
+`tests/quality_test.py` (as before).
+
+App restarted from `app/` on the new files, answers on 127.0.0.1:8798. Nothing changed in the
+extension in this step (the reload asked for after 2.2 is still needed if not done yet).
+
+**Exact next step**: step 2.4 (engine API for the window: `service.snapshot()`, `service.pending()`,
+so `RawFrame.pyw` stops reaching into `JOBS` / `TASK_QUEUE`), when the user says to continue.

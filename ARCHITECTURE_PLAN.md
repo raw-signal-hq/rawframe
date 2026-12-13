@@ -154,6 +154,23 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
     Videos folder). A 60 / 120 fps render with the rename on was not done through the real engine;
     the rename itself runs after the render on the finished file, the same code as in Patch.
   - The first question below is answered (yes).
+- **2.3 done.** No behaviour change.
+  - `app/service.py` 1655 -> 1265 lines. New `app/mp4patch.py` (256: boxes, the tkhd patch, the handler
+    rename), `app/media.py` (144: ffprobe and frame-rate / colour reading), `app/errors.py` (8:
+    `EnhanceError`, so the two new files do not import the engine). `service.py` imports every name
+    back, so `service.probe`, `service.patch_tkhd`, ... still work for the window and the tests.
+  - One top-level box walker (`_top_boxes`) replaces the copies of that loop; a bad box is one private
+    exception that each caller turns into the answer it gave before.
+  - `verify_final` and the scene-cut code stayed in `service.py`: they use ffmpeg runs and job state.
+  - Check: old code (kept copy of `service.py` from 2.2) against new on 36 files, 21 real clips from
+    `tests/tmp` and 15 made up (empty, cut short, text, bad box before / after `moov`, 64-bit sizes,
+    size 0, no `moov`, `.mov`): `probe`, `tkhd_value`, `coremedia_names`, `patch_tkhd`,
+    `patch_coremedia` (alone, after a patch, twice) with return values, error kinds, sha256 of the
+    result and leftover temp files; plus `ratio`, `nominal_rate`, `colour_of`, constants.
+    313 comparisons, 0 different.
+  - `contract.test.mjs` now reads the error codes from all four engine files (still 37 checks).
+  - Suites: method 101/0, background 28/0, contract 37/0, app_test 47/0, options_test.py 13/0,
+    e2e 98/0, options.test.mjs 12/0.
 
 ## 6. Open questions for the user
 

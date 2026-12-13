@@ -118,9 +118,10 @@ check("app: before anything is chosen, both sides would render the same",
 const appId = new RegExp(`^${engine.job_id}$`);
 const ids = ["a", "0f8fad5b-d9cb-469f-a165-70867728950e", "A".repeat(64)];
 check("app: takes every job id the extension may send", ids.every((id) => C.JOB_ID.test(id) && appId.test(id)) && !appId.test("A".repeat(65)) && !appId.test("a/b"), engine.job_id);
-const raised = [...service.matchAll(/(?:EnhanceError\(|refuse\(\d+, |"error": |job\.code = |else )"([A-Z_]{4,})"/g)].map((m) => m[1]);
+const engineCode = ["service.py", "media.py", "mp4patch.py", "errors.py"].map((name) => read(app, name)).join("\n");
+const raised = [...engineCode.matchAll(/(?:EnhanceError\(|refuse\(\d+, |"error": |job\.code = |else )"([A-Z_]{4,})"/g)].map((m) => m[1]);
 const undeclared = [...new Set(raised)].filter((code) => !engine.errors.includes(code));
-check("service.py: every error code it answers with is declared", raised.length > 40 && undeclared.length === 0, undeclared.join());
+check("app: every error code the engine answers with is declared", raised.length > 40 && undeclared.length === 0, undeclared.join());
 check("service.py: the port is written once", service.split("\n").filter((line) => line.includes(String(C.APP_PORT))).length === 1);
 check("RawFrame.pyw: the port is not written at all", !windowApp.includes(String(C.APP_PORT)));
 const dictKeys = (name) => [...(new RegExp(`^${name} = \\{([^}]+)\\}`, "m").exec(windowApp) || ["", ""])[1].matchAll(/"(\w+)":/g)].map((m) => m[1]);

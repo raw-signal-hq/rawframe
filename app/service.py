@@ -42,7 +42,6 @@ import queue
 import re
 import shutil
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -52,6 +51,14 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+# The parts with no state of their own live in their own files. Every name is brought back here,
+# used below or not, so service.probe, service.coremedia_names and the rest stay where the window
+# and the tests look for them.
+from errors import EnhanceError
+from media import NO_WINDOW, SD_TAGS, STANDARD_RATES, colour_of, is_vfr, nominal_rate, probe, ratio  # noqa: F401
+from mp4patch import (CORE_CONTAINERS, CORE_MEDIA, coremedia_names, patch_coremedia, patch_tkhd,  # noqa: F401
+                      tkhd_patch_offset, tkhd_value)
 
 # Where rife-ncnn-vulkan lives. Set RAWFRAME_RIFE_DIR to use another copy.
 RIFE_DIR = Path(os.environ.get("RAWFRAME_RIFE_DIR") or r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20221029-windows")
@@ -75,7 +82,6 @@ UPLOAD_IDLE = 60  # seconds without upload data before the job is dropped (it ho
 STALL = 300  # seconds one step may go without a new frame before it is stopped
 JOB_TTL = 1800  # seconds a finished job stays known (and its uploaded source kept for Retry)
 SETTINGS = Path(os.environ.get("RAWFRAME_SETTINGS") or HERE / "settings.json")  # the shared options
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no console flashes under pythonw
 DEFAULT_CQ = 19
 MIN_CQ, MAX_CQ = 14, 28
 ENCODERS = ("h264_nvenc", "hevc_nvenc", "libx264")
@@ -109,13 +115,6 @@ def clip_path(name):
     except OSError:
         pass
     return None
-
-
-class EnhanceError(Exception):
-    def __init__(self, code, message, status=500):
-        super().__init__(message)
-        self.code = code
-        self.status = status
 
 
 STAGES_KNOWN = ("queued", "upload", "extract", "interpolate", "encode", "verify", "patch", "done", "error")
@@ -238,139 +237,6 @@ def detect_gpu():
         return r.stdout.strip().splitlines()[0].replace("NVIDIA GeForce ", "")
     except (OSError, subprocess.SubprocessError, IndexError):
         return "unknown"
-
-
-def ratio(text):
-    num, _, den = str(text).partition("/")
-    try:
-        return float(num) / float(den or 1)
-    except (ValueError, ZeroDivisionError):
-        return 0.0
-
-
-# Rates a constant-frame-rate copy of a variable-rate video is made at: the nearest of these to the
-# video's average rate (phone and screen recordings wander around 30 or 60).
-STANDARD_RATES = (("24000/1001", 24000 / 1001), ("24", 24.0), ("25", 25.0), ("30000/1001", 30000 / 1001),
-                  ("30", 30.0), ("48", 48.0), ("50", 50.0), ("60000/1001", 60000 / 1001), ("60", 60.0),
-                  ("90", 90.0), ("100", 100.0), ("120", 120.0), ("144", 144.0), ("240", 240.0))
-
-
-def nominal_rate(avg):
-    """(text for ffmpeg, value) of the constant rate that stands for an average rate."""
-    text, value = min(STANDARD_RATES, key=lambda rate: abs(rate[1] - avg))
-    if abs(value - avg) <= avg * 0.03:
-        return text, value
-    return f"{avg:.3f}", round(avg, 3)
-
-
-def is_vfr(path):
-    """True when the frames of the first 20 seconds are not evenly spaced (variable frame rate)."""
-    try:
-        r = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+20",
-             "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(path)],
-            capture_output=True, text=True, timeout=120, creationflags=NO_WINDOW)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    times = []
-    for line in r.stdout.split():
-        try:
-            times.append(float(line.strip(",")))
-        except ValueError:
-            pass
-    times.sort()  # packets come in decode order
-    gaps = [b - a for a, b in zip(times, times[1:]) if b > a]
-    if len(gaps) < 8:
-        return False
-    middle = sorted(gaps)[len(gaps) // 2]
-    uneven = sum(1 for gap in gaps if abs(gap - middle) > middle * 0.25)
-    return uneven > max(1, len(gaps) // 100)  # one odd gap (a dropped frame, the file's start) is not VFR
-
-
-def _seconds(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def probe(path, timing=False):
-    """Return the facts the chain needs about a video file.
-
-    timing=True also reads frame times to tell a variable frame rate (a second, slower look that
-    only the source of a render needs)."""
-    r = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries",
-         "stream=codec_type,codec_name,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,width,height,"
-         "color_space,color_primaries,color_transfer,color_range,sample_rate,start_time,duration,bit_rate"
-         ":format=duration,bit_rate",
-         "-of", "json", str(path)],
-        capture_output=True, text=True, creationflags=NO_WINDOW)
-    try:
-        data = json.loads(r.stdout) if r.returncode == 0 else {}
-    except ValueError:
-        data = {}
-    streams = data.get("streams") or []
-    video = next((s for s in streams if s.get("codec_type") == "video"), None)
-    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
-    if not video:
-        raise EnhanceError("INVALID_VIDEO", "The file is not a readable video.", 400)
-    rate = video.get("r_frame_rate", "0/1")
-    fps, avg = ratio(rate), ratio(video.get("avg_frame_rate", "0/1"))
-    fps_text = rate if rate.endswith("/1") is False else rate[:-2]
-    vfr = (avg > 0 and abs(fps - avg) > avg * 0.01) or (timing and is_vfr(path))
-    if vfr and avg > 0:
-        # Variable-frame-rate files report an inflated r_frame_rate (600/1 on phone and screen
-        # recordings); the chain works at the constant rate nearest to frames / duration.
-        fps_text, fps = nominal_rate(avg)
-    if fps <= 0:
-        raise EnhanceError("INVALID_VIDEO", "The video has no usable frame rate.", 400)
-    duration = _seconds(data.get("format", {}).get("duration"))
-    try:
-        frames = int(video.get("nb_frames") or 0)
-    except ValueError:
-        frames = 0
-    if frames <= 0 or vfr:
-        frames = int(round(duration * fps))
-    try:
-        audio_rate = int(audio.get("sample_rate") or 0) if audio else 0
-    except ValueError:
-        audio_rate = 0
-    return {
-        "fps": fps, "fps_text": fps_text, "rate": rate, "avg_rate": video.get("avg_frame_rate", "0/1"),
-        "vfr": bool(vfr), "frames": frames, "duration": duration,
-        "width": int(video["width"]), "height": int(video["height"]),
-        "codec": video.get("codec_name"), "pix_fmt": video.get("pix_fmt"),
-        "has_audio": audio is not None,
-        "audio_codec": audio.get("codec_name") if audio else None, "audio_rate": audio_rate,
-        "video_start": _seconds(video.get("start_time")),
-        "audio_start": _seconds(audio.get("start_time")) if audio else 0.0,
-        "video_duration": _seconds(video.get("duration")) or duration,
-        "audio_duration": _seconds(audio.get("duration")) if audio else 0.0,
-        "bit_rate": int(_seconds(video.get("bit_rate")) or _seconds(data.get("format", {}).get("bit_rate"))),
-        "tags": {"space": video.get("color_space"), "primaries": video.get("color_primaries"),
-                 "transfer": video.get("color_transfer"), "range": video.get("color_range")},
-        "colour": colour_of(video),
-    }
-
-
-SD_TAGS = ("smpte170m", "bt470bg")
-
-
-def colour_of(video):
-    """How the picture's colours are stored: (matrix name for the scale filter, the three tags).
-
-    The file's own tags are kept. A file without tags gets what every player assumes for its
-    size: BT.709 from 720p up, BT.601 below.
-    """
-    space = video.get("color_space")
-    hd = int(video.get("height") or 0) >= 720 or int(video.get("width") or 0) >= 1280
-    if space == "bt709" or (space not in SD_TAGS and hd):
-        return {"matrix": "bt709", "space": "bt709", "primaries": "bt709", "transfer": "bt709"}
-    primaries, transfer = video.get("color_primaries"), video.get("color_transfer")
-    return {"matrix": "bt601", "space": space if space in SD_TAGS else "smpte170m",
-            "primaries": primaries if primaries in SD_TAGS + ("bt709",) else "smpte170m",
-            "transfer": transfer if transfer in ("smpte170m", "bt709") else "smpte170m"}
 
 
 SCENE_FILTER = "scale=320:-2:flags=fast_bilinear,select='gte(scene,0)',metadata=print:key=lavfi.scene_score:file=-"
@@ -776,262 +642,6 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
     if abs(out["duration"] - expected) > max(0.25, expected * 0.03):
         log.warning("[%s] duration drift: output %.3fs vs source %.3fs", job.id, out["duration"], expected)
     return result
-
-
-def _boxes(buf, start, end):
-    """Direct child boxes of buf[start:end] as (type, box_start, header_size, box_end)."""
-    pos = start
-    while pos + 8 <= end:
-        size, kind = struct.unpack_from(">I4s", buf, pos)
-        header = 8
-        if size == 1:
-            if pos + 16 > end:
-                return
-            size, header = struct.unpack_from(">Q", buf, pos + 8)[0], 16
-        elif size == 0:
-            size = end - pos
-        if size < header or pos + size > end:
-            return
-        yield kind, pos, header, pos + size
-        pos += size
-
-
-def _child(buf, box, kind):
-    return next((b for b in _boxes(buf, box[1] + box[2], box[3]) if b[0] == kind), None)
-
-
-def tkhd_patch_offset(moov):
-    """Offset inside a moov body of matrix element b in the first video track's tkhd, or None.
-
-    The same walk as mp4.js in the extension: moov -> trak whose mdia/hdlr handler is "vide" ->
-    tkhd (version 0 or 1). The matrix follows version/flags, the time fields (20 bytes in v0,
-    32 in v1) and 16 bytes of reserved/layer/group/volume; element b is its second word.
-    """
-    for trak in _boxes(moov, 0, len(moov)):
-        if trak[0] != b"trak":
-            continue
-        mdia = _child(moov, trak, b"mdia")
-        hdlr = mdia and _child(moov, mdia, b"hdlr")
-        if not hdlr or moov[hdlr[1] + hdlr[2] + 8:hdlr[1] + hdlr[2] + 12] != b"vide":
-            continue
-        tkhd = _child(moov, trak, b"tkhd")
-        if not tkhd:
-            return None
-        body = tkhd[1] + tkhd[2]
-        version = moov[body]
-        target = body + 4 + (32 if version == 1 else 20) + 16 + 4
-        if version > 1 or target + 4 > tkhd[3]:
-            return None
-        return target
-    return None
-
-
-def patch_tkhd(path):
-    """Apply the RawFrame track-header patch to an mp4 in place; True when a track was patched.
-
-    Matrix element b of the first video track's tkhd becomes 0x00000001, big-endian. Only the
-    moov box is read into memory.
-    """
-    with open(path, "r+b") as f:
-        total, pos = os.fstat(f.fileno()).st_size, 0
-        while pos + 8 <= total:  # top-level boxes
-            f.seek(pos)
-            size, kind = struct.unpack(">I4s", f.read(8))
-            header = 8
-            if size == 1:
-                size, header = struct.unpack(">Q", f.read(8))[0], 16
-            elif size == 0:
-                size = total - pos
-            if size < header:
-                return False
-            if kind == b"moov":
-                target = tkhd_patch_offset(f.read(size - header))
-                if target is None:
-                    return False
-                f.seek(pos + header + target)
-                f.write(struct.pack(">I", 1))
-                return True
-            pos += size
-        return False
-
-
-def tkhd_value(path):
-    """What matrix element b of the first video track's tkhd holds now: 1 once the RawFrame patch is
-    in, another number before it, None when the file has no such header. Reads only."""
-    try:
-        with open(path, "rb") as f:
-            total, pos = os.fstat(f.fileno()).st_size, 0
-            while pos + 8 <= total:  # top-level boxes
-                f.seek(pos)
-                size, kind = struct.unpack(">I4s", f.read(8))
-                header = 8
-                if size == 1:
-                    size, header = struct.unpack(">Q", f.read(8))[0], 16
-                elif size == 0:
-                    size = total - pos
-                if size < header:
-                    return None
-                if kind == b"moov":
-                    moov = f.read(size - header)
-                    target = tkhd_patch_offset(moov)
-                    return None if target is None else struct.unpack_from(">I", moov, target)[0]
-                pos += size
-    except (OSError, struct.error):
-        pass
-    return None
-
-
-# ---- CoreMedia handler names ---------------------------------------------------------------
-# A file recorded on an Apple device names its track handlers "Core Media Video" / "Core Media
-# Audio"; an ffmpeg mux names them "VideoHandler" / "SoundHandler". The rename is metadata only -
-# no sample byte and no timestamp changes - and is believed to make TikTok compress a file less
-# because it looks device-recorded. UNVERIFIED from here: only a real upload can measure that.
-CORE_MEDIA = {b"vide": b"Core Media Video", b"soun": b"Core Media Audio"}
-CORE_CONTAINERS = {b"trak", b"mdia"}  # the only boxes between moov and a handler
-
-
-def _rebuild_coremedia(buf, start, end, count):
-    """buf[start:end] with every video/audio handler name replaced; sizes are recomputed.
-
-    The name is a NUL-terminated C string at body offset 24, the layout Apple itself writes
-    (verified against a real iPhone .mov: hdlr size 49 for "Core Media Video\\0").
-    """
-    out = bytearray()
-    for kind, pos, header, bend in _boxes(buf, start, end):
-        body = bytes(buf[pos + header:bend])
-        if kind == b"hdlr" and len(body) >= 24:
-            want = CORE_MEDIA.get(body[8:12])
-            if want and body[24:].rstrip(b"\x00") != want:  # untouched when already renamed
-                body = body[:24] + want + b"\x00"
-                count[0] += 1
-        elif kind in CORE_CONTAINERS:
-            body = bytes(_rebuild_coremedia(body, 0, len(body), count))
-        if header == 16:
-            out += struct.pack(">I4sQ", 1, kind, header + len(body))
-        else:
-            out += struct.pack(">I4s", header + len(body), kind)
-        out += body
-    return out
-
-
-def _shift_chunks(buf, start, end, delta):
-    """Add delta to every chunk offset in the stco/co64 boxes of buf[start:end].
-
-    Sample sizes and timestamps are not touched; only the pointers into the mdat move.
-    """
-    for kind, pos, header, bend in _boxes(buf, start, end):
-        body = pos + header
-        if kind in (b"stco", b"co64"):
-            width = 4 if kind == b"stco" else 8
-            if body + 8 > bend:  # version/flags, then the entry count
-                continue
-            entries = struct.unpack_from(">I", buf, body + 4)[0]
-            last = min(body + 8 + entries * width, bend)
-            code = ">I" if width == 4 else ">Q"
-            for at in range(body + 8, last - width + 1, width):
-                struct.pack_into(code, buf, at, struct.unpack_from(code, buf, at)[0] + delta)
-        elif kind in (b"trak", b"mdia", b"minf", b"stbl"):
-            _shift_chunks(buf, body, bend, delta)
-
-
-def _copy_span(src, dst, start, length):
-    src.seek(start)
-    while length > 0:
-        block = src.read(min(CHUNK, length))
-        if not block:
-            break
-        dst.write(block)
-        length -= len(block)
-
-
-def patch_coremedia(path):
-    """Rename the video/audio handlers to Apple's CoreMedia names; returns how many changed.
-
-    Renaming makes the hdlr box 4 bytes longer, so the boxes around it are resized and, when the
-    moov sits in front of the sample data (which faststart guarantees), every chunk offset is
-    moved by the same amount. Only moov is held in memory; the rest of the file is copied.
-    """
-    path = Path(path)
-    total, pos, moov, data_at = path.stat().st_size, 0, None, None
-    with open(path, "rb") as f:
-        while pos + 8 <= total:  # top-level boxes
-            f.seek(pos)
-            size, kind = struct.unpack(">I4s", f.read(8))
-            header = 8
-            if size == 1:
-                size, header = struct.unpack(">Q", f.read(8))[0], 16
-            elif size == 0:
-                size = total - pos
-            if size < header:
-                return 0
-            if kind == b"moov" and moov is None:
-                moov = (pos, header, f.read(size - header))
-            elif kind == b"mdat" and data_at is None:
-                data_at = pos
-            pos += size
-    if moov is None:
-        return 0
-    mpos, mheader, body = moov
-    count = [0]
-    new_body = _rebuild_coremedia(body, 0, len(body), count)
-    if not count[0]:
-        return 0
-    # Guard against a rebuild that dropped boxes it could not parse: the top level must survive.
-    top_before = sum(1 for _ in _boxes(body, 0, len(body)))
-    if sum(1 for _ in _boxes(new_body, 0, len(new_body))) != top_before:
-        log.warning("CoreMedia rebuild lost boxes (%d -> %d); file left unchanged",
-                    top_before, sum(1 for _ in _boxes(new_body, 0, len(new_body))))
-        return 0
-    delta = len(new_body) - len(body)
-    if delta and data_at is not None and mpos < data_at:  # offsets point past the grown moov
-        _shift_chunks(new_body, 0, len(new_body), delta)
-    new_moov = (struct.pack(">I4s", mheader + len(new_body), b"moov") if mheader == 8
-                else struct.pack(">I4sQ", 1, b"moov", mheader + len(new_body))) + bytes(new_body)
-    tmp = path.with_name(path.name + ".cmtmp")
-    try:
-        with open(path, "rb") as src, open(tmp, "wb") as dst:
-            _copy_span(src, dst, 0, mpos)
-            dst.write(new_moov)
-            _copy_span(src, dst, mpos + mheader + len(body), total - (mpos + mheader + len(body)))
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return count[0]
-
-
-def coremedia_names(path):
-    """The handler names of the video and audio tracks, in that order; reads only."""
-    found = {}
-    try:
-        with open(path, "rb") as f:
-            total, pos = os.fstat(f.fileno()).st_size, 0
-            while pos + 8 <= total:
-                f.seek(pos)
-                size, kind = struct.unpack(">I4s", f.read(8))
-                header = 8
-                if size == 1:
-                    size, header = struct.unpack(">Q", f.read(8))[0], 16
-                elif size == 0:
-                    size = total - pos
-                if size < header:
-                    break
-                if kind == b"moov":
-                    body = f.read(size - header)
-                    for trak in _boxes(body, 0, len(body)):
-                        if trak[0] != b"trak":
-                            continue
-                        mdia = _child(body, trak, b"mdia")
-                        hdlr = mdia and _child(body, mdia, b"hdlr")
-                        if not hdlr or hdlr[1] + hdlr[2] + 12 > hdlr[3]:
-                            continue
-                        start = hdlr[1] + hdlr[2]
-                        handler = body[start + 8:start + 12]
-                        found[handler] = body[start + 24:hdlr[3]].rstrip(b"\x00").decode("latin1")
-                    break
-                pos += size
-    except (OSError, struct.error):
-        pass
-    return found
 
 
 def verify_final(path, expect=None):
