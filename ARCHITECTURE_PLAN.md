@@ -184,6 +184,29 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
   - Suites: method 101/0, background 28/0, contract 37/0, app_test 47/0, options_test.py 13/0,
     engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0. Window screenshots from app_test
     (`tests/tmp/app-rendering.png`, `app-done.png`) looked at: rows as before.
+- **2.5 done.** `extension/background.js` only (324 -> 415 lines); F4 a-f.
+  - e. `RULES`: each message names who may send it. Popup only: `ensure`, `activeUser`,
+    `profileStats`, `videoInfo`, `hdVideo`, `download`. Content script: `sdkSync`, `tabState`. Content
+    script on the upload page: `bridgeKey`. Both: `syncOptions`. Anyone else gets `FORBIDDEN` and
+    nothing is done. This is the one intended change for a caller: a content script can no longer ask
+    for downloads, lookups or script injection (RawFrame's own script never did).
+  - b. `guarded()`: every listener's failure is caught and noted in the worker's console.
+  - c. `syncOptions`: one round at a time; whoever asks meanwhile shares the one round after it.
+    `/options` answers (GET and the answer to a push) go through `appOptions()`: five known choices,
+    each checked, or `OLD_APP` and nothing stored.
+  - d. Registering a bridge key removes keys older than `BRIDGE_KEY_LIFE`.
+  - a. Stats lookup: still about 70 s in all, now as requests of at most 25 s, repeated only after a
+    timeout, with an extension API call in between. Not moved to the popup.
+  - f. `hdVideo`: 60 s for the whole lookup (was up to about 215 s when the service hangs).
+  - New suite, written first: `node tests/worker.test.mjs`, 42 checks (worker time is a counter, so
+    no real waiting). On the old worker 26 of them failed.
+  - `background.test.mjs` harness: its default sender is now the popup, and it stands in for
+    `runtime.getURL` / `getPlatformInfo` (still 28).
+  - Suites: method 101/0, background 28/0, contract 37/0, worker 42/0, app_test 47/0,
+    options_test.py 13/0, engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0.
+  - Not checked in a real browser: the 30 s rule itself (F4a is Chrome's documented rule, not
+    reproduced), and the popup opened from the toolbar (the browser suites open `popup.html` as a
+    page; the rule reads only the sender's address, which is the same in both).
 
 ## 6. Open questions for the user
 

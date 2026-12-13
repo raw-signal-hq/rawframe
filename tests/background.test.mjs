@@ -49,6 +49,8 @@ const chrome = {
   runtime: {
     id: "rawframe-test",
     lastError: null,
+    getURL: (path) => `chrome-extension://rawframe-test/${path}`,
+    getPlatformInfo: async () => ({ os: "win" }),
     onMessage: { addListener: (fn) => (listeners.message = fn) },
     onInstalled: { addListener: () => {} },
     onStartup: { addListener: () => {} }
@@ -108,7 +110,8 @@ worker.importScripts = (...files) => files.forEach((file) => vm.runInContext(rea
 vm.runInContext(readFileSync(join(here, "..", "extension", "background.js"), "utf8"), worker);
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
-const ask = (message, sender = { id: chrome.runtime.id }) =>
+// with no sender named, the message comes from the popup (the worker checks who is asking: tests/worker.test.mjs)
+const ask = (message, sender = { id: chrome.runtime.id, url: chrome.runtime.getURL("popup.html") }) =>
   new Promise((resolve) => { if (listeners.message(message, sender, resolve) !== true) resolve({ unhandled: true }); });
 let failed = 0;
 let passed = 0;

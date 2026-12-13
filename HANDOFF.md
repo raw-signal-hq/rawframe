@@ -791,3 +791,31 @@ App restarted from `app/` on the new files, answers on 127.0.0.1:8798. Nothing c
 extension in this step.
 
 **Exact next step**: step 2.5 (service worker rules, plan F4), when the user says to continue.
+
+## Phase 2 step 2.5: service worker rules (2026-12-13, written 21:17)
+
+Branch `phase2-contracts`. Plan finding F4, all six points.
+
+- Files changed: `extension/background.js` (sender rule per message, `guarded()` listeners, one
+  option sync at a time, checked `/options` answers, stale bridge keys swept, stats lookup in
+  requests of at most 25 s, 60 s limit on the HD lookup), `tests/background.test.mjs` (harness only:
+  default sender is the popup; stand-ins for `runtime.getURL` and `getPlatformInfo`).
+- New file: `tests/worker.test.mjs` (42 checks, no browser, no port, no internet; written first,
+  26 failed on the old worker).
+- One-off, not tracked: `tests/tmp/apply_worker_rules.py`.
+- Intended change for callers: only the popup may ask for downloads, lookups and script injection;
+  anything else is answered `FORBIDDEN`. RawFrame's own scripts already kept to that.
+
+Passed: worker 42/0, method 101/0, background 28/0, contract 37/0, app_test 47/0,
+options_test.py 13/0, engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0;
+`tests/tmp/e2e-popup-armed.png` looked at (armed, in sync). Failed: nothing.
+Not run: `background.test.mjs --live` (the internet lookups), `tests/coremedia_ab.py`,
+`tests/quality_test.py`. Not checked in a real browser: the popup opened from the toolbar, and
+Chrome's 30 s fetch rule itself.
+
+App restarted from `app/`, answers on 127.0.0.1:8798. The extension changed: reload it at
+`chrome://extensions`, then open the popup once on the upload page (it should say in sync) and try
+Account stats.
+
+**Exact next step**: step 2.6 (popup: poll guard, Account stats list within 600 px), when the user
+says to continue. Still open for the user: stats list scrolling or fewer rows.

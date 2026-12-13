@@ -1,10 +1,12 @@
 /*
  * RawFrame — service worker. Stateless: every message and event is answered from scratch,
- * what has to last is kept in chrome.storage.
+ * what has to last is kept in chrome.storage. (The one thing held here is the option sync that
+ * is running right now, so that two never run at once; it is gone with the worker, like its requests.)
  * - upload-page lock: puts the scripts into a tab that reaches the upload page without a page
  *   load, and shows on the toolbar icon whether this tab is armed (muted everywhere else)
  * - keeps the render options the same as the desktop app's (its /options)
  * - the cross-origin lookups the popup and the HD button need
+ * Every message says who may send it (RULES, at the end); every listener's failure is caught (guarded).
  */
 "use strict";
 
@@ -18,6 +20,12 @@ const TIKWM = "https://www.tikwm.com";
 const DOWNLOAD_DIR = "RawFrame";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A listener whose failures end here: noted in the worker's console, never an unhandled rejection. */
+const guarded = (name, listener) => (...args) =>
+  Promise.resolve()
+    .then(() => listener(...args))
+    .catch((error) => console.warn(`RawFrame ${name}:`, (error && error.message) || error));
 
 async function getJson(url, init, timeoutMs = 20000) {
   const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -33,15 +41,25 @@ async function activeUser() {
   return { ok: true, username: body.data.username, avatar: body.data.avatar_url || null };
 }
 
+// The stats service sleeps when idle and can take about a minute to wake up. Chrome may stop a
+// worker whose fetch has had no answer for 30 s, so the wait is made of shorter requests.
+const STATS_WAIT = 70000; // ms in all
+const STATS_TRY = 25000; // ms for one request
+
 async function profileStats(username) {
   const name = String(username || "").trim().replace(/^@/, "");
   if (!/^[\w.]{1,40}$/.test(name)) return { ok: false, error: "BAD_USERNAME" };
+  const deadline = Date.now() + STATS_WAIT;
   let body;
-  try {
-    // the stats service sleeps when idle; the first call can take a while
-    body = await getJson(`${STATS_API}?username=${encodeURIComponent(name)}`, undefined, 70000);
-  } catch (_) {
-    return { ok: false, error: "SERVICE_OFFLINE" };
+  for (;;) {
+    try {
+      body = await getJson(`${STATS_API}?username=${encodeURIComponent(name)}`, undefined, Math.min(STATS_TRY, deadline - Date.now()));
+      break;
+    } catch (error) {
+      // only a request that ran out of time is repeated (the service is still waking up)
+      if (!error || error.name !== "TimeoutError" || deadline - Date.now() < 1000) return { ok: false, error: "SERVICE_OFFLINE" };
+      await chrome.runtime.getPlatformInfo().catch(() => {}); // an extension API call tells Chrome this worker is still at work
+    }
   }
   // The service answers { success: false, error } whenever it cannot read an account's video list.
   // That is the same answer for a name that does not exist, a private account and one with no
@@ -67,7 +85,10 @@ async function videoInfo(url) {
   };
 }
 
+const HD_WAIT = 60000; // ms for the whole original-quality lookup, however the service behaves
+
 async function hdVideo(url) {
+  const deadline = Date.now() + HD_WAIT;
   const submit = await getJson(`${TIKWM}/api/video/task/submit`, {
     method: "POST",
     headers: {
@@ -81,10 +102,12 @@ async function hdVideo(url) {
 
   // the task usually finishes within a few seconds; keep asking for a while
   for (let attempt = 0; attempt < 10; attempt++) {
-    await sleep(attempt === 0 ? 2000 : 1500);
+    const pause = attempt === 0 ? 2000 : 1500;
+    if (Date.now() + pause >= deadline) break;
+    await sleep(pause);
     let result;
     try {
-      result = await getJson(`${TIKWM}/api/video/task/result?task_id=${encodeURIComponent(taskId)}`);
+      result = await getJson(`${TIKWM}/api/video/task/result?task_id=${encodeURIComponent(taskId)}`, undefined, Math.min(20000, deadline - Date.now()));
     } catch (_) {
       continue;
     }
@@ -129,11 +152,11 @@ async function syncSdkRule() {
   return { ok: true, block };
 }
 
-chrome.runtime.onInstalled.addListener(() => syncSdkRule().catch(() => {}));
-chrome.runtime.onStartup.addListener(() => syncSdkRule().catch(() => {}));
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && ("enabled" in changes || "mode" in changes || "gpuEncoder" in changes)) syncSdkRule().catch(() => {});
-});
+chrome.runtime.onInstalled.addListener(guarded("install", () => syncSdkRule()));
+chrome.runtime.onStartup.addListener(guarded("startup", () => syncSdkRule()));
+chrome.storage.onChanged.addListener(guarded("SDK rule", (changes, area) => {
+  if (area === "local" && ("enabled" in changes || "mode" in changes || "gpuEncoder" in changes)) return syncSdkRule();
+}));
 
 /* ---- upload-page lock ------------------------------------------------------------- */
 
@@ -203,7 +226,7 @@ async function ensureInjected(tabId) {
   }
 }
 
-chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
+chrome.tabs.onUpdated.addListener(guarded("tab change", async (tabId, change, tab) => {
   if (!("url" in change) && !change.status) return;
   // tab.url is only there for tiktok.com (the one site this extension may read)
   if (UPLOAD_TAB.test(tab.url || "")) {
@@ -218,11 +241,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   if (!stored[tabKey(tabId)]) return;
   await chrome.storage.session.remove(tabKey(tabId));
   await paint(tabId, "away");
-});
+}));
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove(tabKey(tabId)).catch(() => {});
-});
+chrome.tabs.onRemoved.addListener(guarded("tab closed", (tabId) => chrome.storage.session.remove(tabKey(tabId))));
 
 /* ---- one set of render options, shared with the desktop app ---------------------- */
 
@@ -250,19 +271,60 @@ const sameOptions = (mine, theirs) =>
   mine.cq === theirs.cq && Boolean(mine.coremedia) === Boolean(theirs.coremedia);
 
 /**
+ * What an answer of the app's /options holds, or null when it is not what this extension knows:
+ * only these five choices, each one checked, ever go from the app into the extension's storage.
+ * (An app from before the handler switch sends no coremedia: that is "off".)
+ */
+function appOptions(answer) {
+  const now = answer && answer.current;
+  if (!now || typeof now !== "object" || Array.isArray(now)) return null;
+  const core = now.coremedia === undefined ? 0 : now.coremedia;
+  const known =
+    (now.fps === "patch" || C.FPS.map(String).includes(now.fps)) &&
+    typeof now.model === "string" && C.MODEL.test(now.model) &&
+    C.ENCODERS.includes(now.encoder) &&
+    Number.isInteger(now.cq) && now.cq >= C.CQ.min && now.cq <= C.CQ.max &&
+    [0, 1, true, false].includes(core);
+  if (!known) return null;
+  const at = Number(answer.updated);
+  return { current: { fps: now.fps, model: now.model, encoder: now.encoder, cq: now.cq, coremedia: core ? 1 : 0 }, updated: at > 0 && Number.isFinite(at) ? at : 0 };
+}
+
+/**
  * Make the popup's options and the app's the same. Whoever changed them last wins; when
  * that cannot be told, the app does. Returns what the extension holds afterwards.
+ * One round at a time: the popup, the page and a changed setting may all ask at once, and a push
+ * must not cross a pull. Whoever asks while a round is running shares the one round after it.
  */
-async function syncOptions() {
+let syncRunning = null;
+let syncNext = null;
+
+function syncOptions() {
+  if (!syncRunning) {
+    syncRunning = syncRound().finally(() => {
+      syncRunning = null;
+    });
+    return syncRunning;
+  }
+  if (!syncNext) {
+    syncNext = syncRunning.then(() => {}, () => {}).then(() => {
+      syncNext = null;
+      return syncOptions();
+    });
+  }
+  return syncNext;
+}
+
+async function syncRound() {
   let remote;
   try {
-    remote = await getJson(`${APP}/options`, { cache: "no-store" }, 1500);
+    remote = appOptions(await getJson(`${APP}/options`, { cache: "no-store" }, 1500));
   } catch (_) {
     return { ok: false, error: "APP_OFFLINE" };
   }
-  if (!remote || !remote.current) return { ok: false, error: "OLD_APP" };
+  if (!remote) return { ok: false, error: "OLD_APP" };
   const local = await chrome.storage.local.get(OPTION_DEFAULTS);
-  const at = Number(remote.updated) || 0;
+  const at = remote.updated;
   let result = "same";
   if (!sameOptions(toApp(local), remote.current) || !local.gpuModel) {
     if (at >= local.optionsAt) {
@@ -272,9 +334,10 @@ async function syncOptions() {
       const mine = toApp(local);
       const body = { fps: mine.fps, encoder: mine.encoder, cq: mine.cq, coremedia: mine.coremedia, at: local.optionsAt };
       if (mine.model) body.model = mine.model;
-      const answer = await getJson(`${APP}/options`, { method: "POST", body: JSON.stringify(body), cache: "no-store" }, 1500);
+      const answer = appOptions(await getJson(`${APP}/options`, { method: "POST", body: JSON.stringify(body), cache: "no-store" }, 1500));
+      if (!answer) return { ok: false, error: "OLD_APP" };
       // the app keeps only what it knows: take over what it settled on
-      Object.assign(local, fromApp(answer.current, local, Number(answer.updated) || local.optionsAt));
+      Object.assign(local, fromApp(answer.current, local, answer.updated || local.optionsAt));
       result = "pushed";
     }
     await chrome.storage.local.set(local);
@@ -282,10 +345,10 @@ async function syncOptions() {
   return { ok: true, result, settings: local, updated: local.optionsAt };
 }
 
-chrome.storage.onChanged.addListener((changes, area) => {
+chrome.storage.onChanged.addListener(guarded("option change", (changes, area) => {
   // any change of a shared option carries a new optionsAt: hand it to the app at once
-  if (area === "local" && "optionsAt" in changes) syncOptions().catch(() => {});
-});
+  if (area === "local" && "optionsAt" in changes) return syncOptions();
+}));
 
 /* ---- bridge keys ---------------------------------------------------------------- */
 
@@ -297,28 +360,55 @@ const BRIDGE_KEY = C.BRIDGE_KEY;
 async function bridgeKey(key, sender) {
   if (!(await fromUploadPage(sender))) return { ok: false };
   if (typeof key !== "string" || !BRIDGE_KEY.test(key)) return { ok: false };
-  await chrome.storage.session.set({ [`bridge:${key}`]: Date.now() });
+  // a key is removed when its frame claims it; one whose frame never came is thrown out here
+  const now = Date.now();
+  const held = await chrome.storage.session.get(null);
+  const stale = Object.keys(held).filter((name) => name.startsWith("bridge:") && !(now - held[name] < C.BRIDGE_KEY_LIFE));
+  if (stale.length) await chrome.storage.session.remove(stale);
+  await chrome.storage.session.set({ [`bridge:${key}`]: now });
   return { ok: true };
 }
 
-const HANDLERS = {
-  [MSG.sdkSync]: () => syncSdkRule(),
-  [MSG.bridgeKey]: (m, sender) => bridgeKey(m.key, sender),
-  [MSG.tabState]: (m, sender) => tabState(m, sender),
-  [MSG.ensure]: (m) => ensureInjected(Number(m.tabId)),
-  [MSG.syncOptions]: () => syncOptions(),
-  [MSG.activeUser]: () => activeUser(),
-  [MSG.profileStats]: (m) => profileStats(m.username),
-  [MSG.videoInfo]: (m) => videoInfo(m.url),
-  [MSG.hdVideo]: (m) => hdVideo(m.url),
-  [MSG.download]: (m) => download(m.url, m.filename)
+/* ---- messages: who may send what -------------------------------------------------- */
+
+/**
+ * Is the sender one of the kinds a message allows?
+ *   "popup"  the extension's own popup.html (as the toolbar popup, or opened as a page)
+ *   "script" RawFrame's content script, in any tab it runs in
+ *   "upload" that script in the top frame of a tab that is on the upload page right now
+ * Page script cannot send these messages at all; the kinds keep the powerful ones (downloads,
+ * putting scripts into a tab, the lookups) with the popup even if a page got hold of the script.
+ */
+async function allowed(kinds, sender) {
+  if (!sender || sender.id !== chrome.runtime.id) return false;
+  const page = typeof sender.url === "string" ? sender.url.split(/[?#]/)[0] : "";
+  const ownPage = page.startsWith(chrome.runtime.getURL(""));
+  for (const kind of kinds) {
+    if (kind === "popup" && page === chrome.runtime.getURL("popup.html") && !sender.frameId) return true;
+    if (kind === "script" && Boolean(sender.tab) && !ownPage) return true;
+    if (kind === "upload" && !ownPage && (await fromUploadPage(sender))) return true;
+  }
+  return false;
+}
+
+const RULES = {
+  [MSG.sdkSync]: { from: ["script"], run: () => syncSdkRule() },
+  [MSG.bridgeKey]: { from: ["upload"], run: (m, sender) => bridgeKey(m.key, sender) },
+  [MSG.tabState]: { from: ["script"], run: (m, sender) => tabState(m, sender) },
+  [MSG.syncOptions]: { from: ["popup", "script"], run: () => syncOptions() },
+  [MSG.ensure]: { from: ["popup"], run: (m) => ensureInjected(Number(m.tabId)) },
+  [MSG.activeUser]: { from: ["popup"], run: () => activeUser() },
+  [MSG.profileStats]: { from: ["popup"], run: (m) => profileStats(m.username) },
+  [MSG.videoInfo]: { from: ["popup"], run: (m) => videoInfo(m.url) },
+  [MSG.hdVideo]: { from: ["popup"], run: (m) => hdVideo(m.url) },
+  [MSG.download]: { from: ["popup"], run: (m) => download(m.url, m.filename) }
 };
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  const handler = message && HANDLERS[message.type];
-  if (!handler) return false;
-  Promise.resolve()
-    .then(() => handler(message, sender))
+  const rule = message && Object.hasOwn(RULES, message.type) ? RULES[message.type] : null;
+  if (!rule) return false;
+  allowed(rule.from, sender)
+    .then((yes) => (yes ? rule.run(message, sender) : { ok: false, error: "FORBIDDEN" }))
     .then(respond, (error) => respond({ ok: false, error: String((error && error.message) || error) }));
   return true;
 });
