@@ -772,3 +772,22 @@ extension in this step (the reload asked for after 2.2 is still needed if not do
 
 **Exact next step**: step 2.4 (engine API for the window: `service.snapshot()`, `service.pending()`,
 so `RawFrame.pyw` stops reaching into `JOBS` / `TASK_QUEUE`), when the user says to continue.
+
+## Phase 2 step 2.4: engine API for the window (2026-12-13, written 20:59)
+
+Branch `phase2-contracts`. No behaviour change intended, none found.
+
+- Files changed: `app/service.py` (new `snapshot()` and `pending()`; `drop_all_sources` uses the
+  first), `app/RawFrame.pyw` (`refresh`, `quit`, `finish` use the two calls; no `JOBS`, `JOBS_LOCK`,
+  `TASK_QUEUE` left in it).
+- New file: `tests/engine_api_test.py` (19 checks, no port, no GPU; written before the change).
+- Left as it was: the window still reads `Job` fields and the `SHOW` / `STOP` / `HAS_WINDOW` flags.
+
+Passed: engine_api_test.py 19/0 (failed before the change, and on the old window), method 101/0,
+background 28/0, contract 37/0, app_test 47/0, options_test.py 13/0, e2e 98/0,
+options.test.mjs 12/0. Failed: nothing. Not run: `tests/coremedia_ab.py`, `tests/quality_test.py`.
+
+App restarted from `app/` on the new files, answers on 127.0.0.1:8798. Nothing changed in the
+extension in this step.
+
+**Exact next step**: step 2.5 (service worker rules, plan F4), when the user says to continue.

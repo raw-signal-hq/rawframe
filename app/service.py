@@ -792,10 +792,21 @@ def find_job(job_id):
         return JOBS.get(job_id)
 
 
-def drop_all_sources():
+def snapshot():
+    """The jobs the engine knows right now, oldest first: waiting, rendering and finished ones until
+    they age out. The list is the caller's own; the jobs in it are the engine's and go on changing."""
     with JOBS_LOCK:
-        jobs = list(JOBS.values())
-    for job in jobs:
+        return list(JOBS.values())
+
+
+def pending():
+    """How many videos the render worker has not finished with, the one on the GPU included.
+    0 means stopping the engine now interrupts nothing."""
+    return TASK_QUEUE.unfinished_tasks
+
+
+def drop_all_sources():
+    for job in snapshot():
         drop_source(job)
 
 

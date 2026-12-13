@@ -610,9 +610,7 @@ class App:
                 self.quit()
         if self.closing:
             return  # the window may already be gone
-        with service.JOBS_LOCK:
-            jobs = list(service.JOBS.values())
-        for job in jobs:
+        for job in service.snapshot():
             if job.id in self.cleared:
                 continue
             if job.id not in self.cards:
@@ -682,7 +680,7 @@ class App:
             self.quit()
 
     def quit(self):
-        if service.TASK_QUEUE.unfinished_tasks and not messagebox.askokcancel(
+        if service.pending() and not messagebox.askokcancel(
                 TITLE, "Videos are still being enhanced. Stop them and quit?", parent=self.root):
             return
         self.closing = True
@@ -694,7 +692,7 @@ class App:
 
     def finish(self, deadline):
         """Leave once the render worker has let go of its temp folders (or after 10 s)."""
-        if service.TASK_QUEUE.unfinished_tasks and time.monotonic() < deadline:
+        if service.pending() and time.monotonic() < deadline:
             self.root.after(100, self.finish, deadline)
             return
         self.server.shutdown()

@@ -171,6 +171,19 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
   - `contract.test.mjs` now reads the error codes from all four engine files (still 37 checks).
   - Suites: method 101/0, background 28/0, contract 37/0, app_test 47/0, options_test.py 13/0,
     e2e 98/0, options.test.mjs 12/0.
+- **2.4 done.** No behaviour change.
+  - `service.snapshot()` (the jobs as they stand, oldest first) and `service.pending()` (videos the
+    render worker has not finished with). `RawFrame.pyw` uses them for its rows and for the question
+    before quitting; it no longer names `JOBS`, `JOBS_LOCK` or `TASK_QUEUE`.
+  - The jobs in the list are still the engine's own `Job` objects (Cancel and Retry take them, and
+    Retry has to keep working after a finished job ages out of the engine's table), so the window
+    still reads `Job` fields. `SHOW`, `STOP`, `HAS_WINDOW` are untouched: flags, not tables.
+  - New suite, written first: `python tests/engine_api_test.py`, 19 checks (both calls against the
+    tables they read; the real window's rows and quit question, each also with a stand-in call).
+    Before the change it stopped at check 1; on the old window with the new engine 1 failed.
+  - Suites: method 101/0, background 28/0, contract 37/0, app_test 47/0, options_test.py 13/0,
+    engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0. Window screenshots from app_test
+    (`tests/tmp/app-rendering.png`, `app-done.png`) looked at: rows as before.
 
 ## 6. Open questions for the user
 
