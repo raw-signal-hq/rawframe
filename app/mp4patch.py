@@ -121,6 +121,54 @@ def tkhd_value(path):
     return None
 
 
+def patch_position(path):
+    """Where in the file the patch's four bytes are (matrix element b of the first video track's
+    tkhd), or None when the file has no such header. Reads only."""
+    try:
+        with open(path, "rb") as f:
+            for kind, pos, header, size in _top_boxes(f, os.fstat(f.fileno()).st_size):
+                if kind == b"moov":
+                    target = tkhd_patch_offset(f.read(size - header))
+                    return None if target is None else pos + header + target
+    except (OSError, struct.error, _BadBox):
+        pass
+    return None
+
+
+def patch_fault(source, patched):
+    """None when `patched` is `source` with the patch's four bytes set and nothing else changed;
+    otherwise what is wrong, in words. Where the four bytes belong is read from the source, so
+    damage in the copy cannot move it. The two files are read side by side, CHUNK bytes at a time."""
+    at = patch_position(source)
+    if at is None:
+        return "the source has no video track header"
+    try:
+        sizes = os.path.getsize(source), os.path.getsize(patched)
+        if sizes[0] != sizes[1]:
+            return f"the size changed from {sizes[0]} to {sizes[1]} bytes"
+        with open(source, "rb") as before, open(patched, "rb") as after:
+            after.seek(at)
+            if after.read(4) != struct.pack(">I", 1):
+                return f"the four bytes at {at} are not the patch"
+            after.seek(0)
+            pos = 0
+            while True:
+                one, two = before.read(CHUNK), after.read(CHUNK)
+                if len(one) != len(two):
+                    return f"the size changed while reading, near byte {pos}"
+                if not one:
+                    return None
+                if one != two:
+                    # only the patch's own four bytes may differ: compare what lies before and after them
+                    low, high = (max(0, min(len(one), edge - pos)) for edge in (at, at + 4))
+                    if one[:low] != two[:low] or one[high:] != two[high:]:
+                        first = next(i for i in range(len(one)) if one[i] != two[i] and not low <= i < high)
+                        return f"byte {pos + first} differs from the source"
+                pos += len(one)
+    except OSError as e:
+        return f"it could not be read ({type(e).__name__})"
+
+
 # ---- CoreMedia handler names ---------------------------------------------------------------
 # A file recorded on an Apple device names its track handlers "Core Media Video" / "Core Media
 # Audio"; an ffmpeg mux names them "VideoHandler" / "SoundHandler". The rename is metadata only -

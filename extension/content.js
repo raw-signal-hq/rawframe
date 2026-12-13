@@ -1030,7 +1030,9 @@
     already: "Already patched",
     "not-mp4": "Not an MP4/MOV — sent unchanged",
     "no-video-track": "No video track found — sent unchanged",
-    "unsupported-tkhd": "Unknown track header — sent unchanged"
+    "unsupported-tkhd": "Unknown track header — sent unchanged",
+    // mp4.js compared the patched file with the original and found more than the patch changed
+    unproven: "Patch could not be confirmed — sent unchanged"
   };
 
   /** "120 fps · 1664×936 · H.264" from what mp4.js read out of the file. */

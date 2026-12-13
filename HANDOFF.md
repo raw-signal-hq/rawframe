@@ -840,3 +840,31 @@ App restarted from `app/`, answers on 127.0.0.1:8798. The extension changed: rel
 
 **Exact next step**: the user decides on step 2.7 (split `content.js` / `popup.js` into smaller
 files; optional). After that Phase 3, step 3.1.
+
+## Phase 3 step 3.1: the patch proves itself (2026-12-13, written 21:51)
+
+Branch `phase2-contracts` (Phase 3 continues on it). Step 2.7 was skipped by the user's choice.
+
+- Files changed: `extension/mp4.js` (`prove()`, run by `patchBlob`; new status `unproven`),
+  `extension/content.js` (one line of text for `unproven`), `app/mp4patch.py` (`patch_position()`,
+  `patch_fault()`), `app/service.py` (`run_job`: Patch mode compares the copy with its source
+  before keeping it; a render's size must not change under the patch).
+- New files: `tests/patch_proof.test.mjs` (25 checks), `tests/patch_proof.py` (27 checks; no port,
+  no GPU). Both written first and seen failing.
+- One-off, not tracked: `tests/tmp/apply_proof_3_1.py`.
+- Method invariants unchanged: the patch is the same four bytes; a file is never patched twice and
+  never held whole (the proof reads 4 MB / 1 MB at a time).
+
+Passed: patch_proof.test.mjs 25/0, patch_proof.py 27/0, method 101/0, background 28/0,
+contract 37/0, worker 42/0, popup_views 22/0, app_test 47/0, options_test.py 13/0,
+engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0.
+Failed on the way: app_test 46/1 with a first version that added a `proved` key to a job's result
+(the suite pins that shape); the key was removed, 47/0.
+Not run: `background.test.mjs --live`, `tests/coremedia_ab.py`, `tests/quality_test.py`.
+Not measured: how long the proof takes in Chrome on a large real file (300 MB took 0.6 s in Node).
+
+App restarted from `app/`, answers on 127.0.0.1:8798. The extension changed: reload it at
+`chrome://extensions`.
+
+**Exact next step**: step 3.2 (one parser behaviour for `mp4.js` and `mp4patch.py` on hostile
+inputs; Python gets the 512 MB moov cap), when the user says to continue.

@@ -221,9 +221,30 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
     app_test 47/0, options_test.py 13/0, engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0.
   - Screenshots looked at: `tests/tmp/popup-stats-10-videos.png`, `...-tab2.png`. Not exercised:
     cover thumbnails and real answers from the stats service.
+- **2.7 skipped** (optional file split; the user chose to go on to Phase 3).
+- **3.1 done.** The patch proves itself before a patched file is kept or handed on.
+  - Extension, `mp4.js`: new `prove(original, patched, offset)`: same size, the four bytes read back
+    as 1, every other byte equal, read side by side 4 MB at a time. `patchBlob` runs it; a file that
+    fails comes back untouched with status `unproven` (and a reason). `content.js` has the words for
+    it ("Patch could not be confirmed - sent unchanged"), like the other unpatched cases.
+  - App, `mp4patch.py`: new `patch_position()` and `patch_fault(source, patched)` (the position is
+    read from the source, so damage in the copy cannot move it). `run_job` Patch mode: a copy that is
+    not the source plus the patch ends as `VERIFY_FAILED` and is deleted; the comparison runs before
+    the handler names are written. Render mode: the file's size must not change under the patch
+    (there is no second copy of a render to compare with).
+  - A finished job reports what it did before (no new key: `app_test.py` pins that shape, and a
+    first version with a `proved` key failed it, 46/1).
+  - New suites, written first: `node tests/patch_proof.test.mjs` 25 checks, `python
+    tests/patch_proof.py` 27 checks (damaged copies at chunk borders and next to the patch, short and
+    long files, a file that changes or becomes unreadable under the patch, real jobs with a damaged
+    copy). Before the change: 23 of 25 failed, and the Python one stopped at its first check.
+  - Cost: 300 MB proven in about 0.6 s in Node (memory to memory); not timed in Chrome on a real file.
+  - Suites: method 101/0, background 28/0, contract 37/0, worker 42/0, popup_views 22/0,
+    patch_proof.test.mjs 25/0, patch_proof.py 27/0, app_test 47/0, options_test.py 13/0,
+    engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0.
 
 ## 6. Open questions for the user
 
 - F1: confirm the option should work as HANDOFF describes (the fix changes what a render does when it is on).
-- 2.7: is the file split wanted, or is the contract module enough?
+- 2.7: answered (skipped).
 - Account stats: answered (tabs at the bottom, done in 2.6).

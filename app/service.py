@@ -57,8 +57,8 @@ from urllib.parse import parse_qs, urlparse
 # and the tests look for them.
 from errors import EnhanceError
 from media import NO_WINDOW, SD_TAGS, STANDARD_RATES, colour_of, is_vfr, nominal_rate, probe, ratio  # noqa: F401
-from mp4patch import (CORE_CONTAINERS, CORE_MEDIA, coremedia_names, patch_coremedia, patch_tkhd,  # noqa: F401
-                      tkhd_patch_offset, tkhd_value)
+from mp4patch import (CORE_CONTAINERS, CORE_MEDIA, coremedia_names, patch_coremedia, patch_fault,  # noqa: F401
+                      patch_position, patch_tkhd, tkhd_patch_offset, tkhd_value)
 
 # Where rife-ncnn-vulkan lives. Set RAWFRAME_RIFE_DIR to use another copy.
 RIFE_DIR = Path(os.environ.get("RAWFRAME_RIFE_DIR") or r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20221029-windows")
@@ -724,6 +724,12 @@ def run_job(job):
             shutil.copyfile(src, target)
             if not patch_tkhd(target):
                 raise EnhanceError("INVALID_VIDEO", "Not an MP4/MOV with a video track; nothing to patch.", 400)
+            # The proof: the copy is the source with the patch's four bytes and nothing else.
+            # (Before the handler names, which are a change of their own.)
+            job.update("patch", 35, "comparing with the source")
+            wrong = patch_fault(src, target)
+            if wrong:
+                raise EnhanceError("VERIFY_FAILED", f"The patched copy is not the source plus the patch: {wrong}.")
             job.update("patch", 60, "checking the patched file")
             renamed = patch_coremedia(target) if spec.get("coremedia") else 0
             job.result = {**verify_final(target), "coremedia": renamed}
@@ -737,8 +743,11 @@ def run_job(job):
             target = output_path(stem, f"{spec['fps']}fps")
             shutil.move(out, target)
             # The patch is the last thing written to the file; everything after it only reads.
+            size = target.stat().st_size
             if not patch_tkhd(target):
                 raise EnhanceError("VERIFY_FAILED", "The RawFrame patch could not be applied to the render.")
+            if target.stat().st_size != size:  # four bytes written in place: the size cannot change
+                raise EnhanceError("VERIFY_FAILED", "The patch changed the size of the render.")
             renamed = patch_coremedia(target) if spec.get("coremedia") else 0
             if spec.get("coremedia") and not renamed:
                 log.warning("[%s] CoreMedia names not applied (no video/audio handler found)", job.id)

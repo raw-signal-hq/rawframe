@@ -4,6 +4,8 @@
  * Sets matrix element "b" of the first video track's tkhd box to 0x00000001.
  * The file is never loaded whole: only box headers and the moov box are read,
  * and the result is the original Blob with four bytes swapped in.
+ * Before a patched file is handed on it is proven (prove): same size, the four bytes read back,
+ * every other byte equal to the original, compared in pieces. A file that fails is not handed on.
  *
  * Works in a content script (global RawFrameMP4) and in Node (module.exports).
  */
@@ -12,6 +14,7 @@
 
   const MAX_MOOV_BYTES = 512 * 1024 * 1024;
   const PATCH_VALUE = 1;
+  const PROOF_CHUNK = 4 * 1024 * 1024; // bytes of each file held at a time while proving
 
   const fourcc = (view, offset) =>
     String.fromCharCode(
@@ -117,10 +120,48 @@
   }
 
   /**
+   * Is `patched` the `original` with the patch's four bytes at `offset`, and nothing else changed?
+   * The two are read side by side, PROOF_CHUNK bytes at a time. Resolves { ok: true } or
+   * { ok: false, reason }: "position" (offset cannot be right), "size", "value" (the four bytes
+   * are not the patch), "bytes" (with `at`, the first other byte that differs) or "read".
+   */
+  async function prove(original, patched, offset) {
+    if (!Number.isInteger(offset) || offset < 0 || offset + 4 > patched.size) return { ok: false, reason: "position" };
+    if (original.size !== patched.size) return { ok: false, reason: "size" };
+    try {
+      const four = await sliceView(patched, offset, offset + 4);
+      if (four.byteLength !== 4 || four.getUint32(0) !== PATCH_VALUE) return { ok: false, reason: "value" };
+      for (let start = 0; start < original.size; start += PROOF_CHUNK) {
+        const end = Math.min(start + PROOF_CHUNK, original.size);
+        const [one, two] = await Promise.all([original.slice(start, end).arrayBuffer(), patched.slice(start, end).arrayBuffer()]);
+        if (one.byteLength !== end - start || two.byteLength !== end - start) return { ok: false, reason: "read" };
+        const before = new Uint8Array(one);
+        const after = new Uint8Array(two);
+        // four bytes at a time where they line up; a word that differs is then looked at byte by byte
+        const words = before.length >>> 2;
+        const beforeWords = new Uint32Array(one, 0, words);
+        const afterWords = new Uint32Array(two, 0, words);
+        for (let word = 0; word <= words; word++) {
+          if (word < words && beforeWords[word] === afterWords[word]) continue;
+          const stop = word < words ? word * 4 + 4 : before.length; // the last round takes the bytes left over
+          for (let i = word * 4; i < stop; i++) {
+            const position = start + i;
+            if (before[i] !== after[i] && (position < offset || position >= offset + 4)) return { ok: false, reason: "bytes", at: position };
+          }
+        }
+      }
+    } catch (_) {
+      return { ok: false, reason: "read" };
+    }
+    return { ok: true };
+  }
+
+  /**
    * Patch a video Blob/File.
    * Resolves { blob, status, version } where status is one of:
-   *   "patched" | "already" | "not-mp4" | "no-video-track" | "unsupported-tkhd"
+   *   "patched" | "already" | "not-mp4" | "no-video-track" | "unsupported-tkhd" | "unproven"
    * For every status other than "patched" the returned blob is the input, untouched.
+   * "unproven": the patched file did not pass prove() (with `reason`), so it is not handed on.
    */
   async function patchBlob(blob) {
     const moovPos = await findMoov(blob);
@@ -136,6 +177,8 @@
     const patched = new Blob([blob.slice(0, at), bytes, blob.slice(at + 4)], {
       type: blob.type || "video/mp4"
     });
+    const proof = await prove(blob, patched, at);
+    if (!proof.ok) return { blob, status: "unproven", reason: proof.reason, version: found.version };
     return { blob: patched, status: "patched", version: found.version, offset: at };
   }
 
@@ -223,7 +266,7 @@
     return describeMoov(await sliceView(blob, moovPos.start, moovPos.start + moovPos.size));
   }
 
-  const api = { patchBlob, patchFile, inspect, describeMoov, locateInMoov, findMoov };
+  const api = { patchBlob, patchFile, prove, inspect, describeMoov, locateInMoov, findMoov };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.RawFrameMP4 = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
