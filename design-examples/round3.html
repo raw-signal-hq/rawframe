@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RawFrame: Console, Scope, Numeral</title>
+<style>
+:root{--bg-neutral:#e9e7df;--text-primary:#1a1a18;--text-secondary:#5f5e5a;--surface-2:#fff;--border:#d9d6cc}
+body{margin:0;padding:24px;background:#f7f6f1;font-family:"Segoe UI",system-ui,sans-serif}
+main{width:680px;margin:0 auto}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<main>
+<h2 class="sr-only">Three design directions for the RawFrame desktop app and extension popup: a hardware console, a scope display, and a large-numeral layout.</h2>
+<style>
+.xb{margin:0 0 1.75rem}.xn{font-size:14px;font-weight:500;margin:0 0 8px;color:var(--text-primary)}
+.stg{background:var(--bg-neutral);border-radius:12px;padding:14px;display:grid;gap:14px}
+.rw{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;align-items:start}
+.pt{background:var(--surface-2);border:0.5px solid var(--border);border-radius:12px;padding:12px;display:grid;gap:8px;font-size:12px;color:var(--text-secondary)}
+.swt{display:flex;gap:6px}.swt i{width:30px;height:30px;border-radius:6px;border:0.5px solid var(--border)}.pt b{font-weight:500;color:var(--text-primary)}
+
+.k7 .win{background:#1b1b18;border:1px solid #050504;border-radius:12px;box-shadow:inset 0 1px 0 #3a3a33;color:#e9e6dc;font:12px/1.35 Bahnschrift,"Segoe UI",sans-serif;padding:14px}
+.k7 .app{display:grid;grid-template-columns:236px minmax(0,1fr);gap:14px}
+.k7 .wm{font-weight:700;letter-spacing:.32em;font-size:14px;display:flex;align-items:center;justify-content:space-between}
+.k7 .led{font:11px "Cascadia Mono",Consolas,monospace;color:#d7ff3e;letter-spacing:0;display:flex;gap:6px;align-items:center}.k7 .led::before{content:"";width:7px;height:7px;border-radius:50%;background:#d7ff3e;box-shadow:0 0 8px #d7ff3e}
+.k7 .lg{font-size:11px;letter-spacing:.06em;color:#8f8c80;margin:12px 0 6px}
+.k7 .ks{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.k7 .k{position:relative;text-align:center;padding:14px 4px 7px;border:1px solid #050504;border-radius:6px;background:linear-gradient(#2e2e29,#232320);box-shadow:inset 0 1px 0 #4a4a41,0 2px 0 #050504;font-weight:600}
+.k7 .k::before{content:"";position:absolute;top:5px;left:50%;width:18px;height:3px;margin-left:-9px;border-radius:2px;background:#0c0c0a}
+.k7 .k.on{background:linear-gradient(#1f1f1c,#262622);box-shadow:inset 0 2px 5px #050504;transform:translateY(1px)}.k7 .k.on::before{background:#d7ff3e;box-shadow:0 0 8px #d7ff3e}
+.k7 .k.big{font-size:22px;padding:17px 4px 6px;line-height:1}.k7 .k.big small{display:block;font-size:11px;color:#8f8c80;font-weight:400;margin-top:3px}
+.k7 .k.cap{background:linear-gradient(#e2ff6b,#c4ea2d);color:#10120a;box-shadow:inset 0 1px 0 #f3ffb8,0 2px 0 #050504;padding:10px 8px}.k7 .k.cap::before,.k7 .k.pl::before{display:none}.k7 .k.pl{padding:10px 8px}
+.k7 .qr{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center}
+.k7 .knob{width:64px;height:64px;border-radius:50%;background:repeating-conic-gradient(from -135deg,#6a6a60 0 1.5deg,transparent 1.5deg 18deg);position:relative}
+.k7 .knob::before{content:"";position:absolute;inset:7px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#4a4a42,#1f1f1c 70%);border:1px solid #050504;box-shadow:0 3px 0 #050504}
+.k7 .knob::after{content:"";position:absolute;left:50%;top:11px;width:3px;height:14px;margin-left:-1.5px;border-radius:2px;background:#d7ff3e;transform-origin:50% 21px;transform:rotate(-40deg)}
+.k7 .lcd{background:#0c0c0a;border-radius:6px;box-shadow:inset 0 2px 6px #000,0 1px 0 #34342e;padding:8px 10px;font-family:"Cascadia Mono",Consolas,monospace;color:#d7ff3e}
+.k7 .lcd b{display:block;font-size:20px;font-weight:400;line-height:1.1}.k7 .lcd span{font-size:11px;color:#8ea030}
+.k7 .lcd.ln{display:grid;gap:2px;font-size:11px}.k7 .lcd.ln div{display:flex;justify-content:space-between}.k7 .lcd.ln i{font-style:normal;color:#8ea030}
+.k7 .bay{background:#0c0c0a;border-radius:8px;box-shadow:inset 0 2px 8px #000,0 1px 0 #34342e;padding:10px;display:grid;gap:8px;align-content:start}
+.k7 .slot{border:1px dashed #5d6b1f;border-radius:6px;padding:14px;text-align:center}.k7 .slot b{display:block;font-size:14px;font-weight:600}.k7 .slot span{font:11px "Segoe UI",sans-serif;color:#8f8c80}
+.k7 .job{background:#161613;border:1px solid #26261f;border-radius:6px;padding:8px 10px;display:grid;gap:6px}
+.k7 .jt{display:flex;justify-content:space-between;gap:8px}.k7 .jt b{font:600 12px "Segoe UI",sans-serif}.k7 .jt span{font:11px "Cascadia Mono",Consolas,monospace;color:#d7ff3e}
+.k7 .mt{height:8px;background:repeating-linear-gradient(90deg,#26261f 0 6px,transparent 6px 8px)}.k7 .mt i{display:block;height:100%;background:repeating-linear-gradient(90deg,#d7ff3e 0 6px,transparent 6px 8px)}
+.k7 .job small{font:11px "Segoe UI",sans-serif;color:#8f8c80;display:flex;justify-content:space-between}.k7 u{color:#e9e6dc}
+.k7 .bad .jt span{color:#ff5a3d}.k7 .bad .mt i{background:repeating-linear-gradient(90deg,#ff5a3d 0 6px,transparent 6px 8px)}
+.k7 .ft{display:grid;grid-template-columns:1fr 1fr;gap:6px}.k7 .ft .cap{grid-column:1/-1;grid-row:1}
+.k7 .pop{display:grid;gap:10px}.k7 .pop .lg{margin:0 0 6px}
+.k7 .tal{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #050504;border-radius:8px;background:linear-gradient(#1f1f1c,#262622);box-shadow:inset 0 2px 5px #050504}
+.k7 .lamp{width:26px;height:26px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 30%,#f4ffc0,#d7ff3e 55%,#7d9a10);box-shadow:0 0 14px #b6e22a}
+.k7 .tal b{display:block;font-size:15px;font-weight:600}.k7 .tal span{font:11px "Segoe UI",sans-serif;color:#8f8c80}
+.k7 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.k7 .ck{display:flex;align-items:center;gap:8px;font:11px "Segoe UI",sans-serif;color:#8f8c80}.k7 .ck .k{color:#e9e6dc;font:600 12px Bahnschrift,"Segoe UI",sans-serif;margin-left:auto}.k7 .ck em{font:normal 11px "Cascadia Mono",Consolas,monospace;color:#d7ff3e;margin-right:auto}
+.k7 .lk,.k9 .lk{display:flex;gap:14px;font:11px "Segoe UI",sans-serif;color:#8f8c80;text-decoration:underline}
+
+.k8 .win{background:#06090b;border:1px solid #16242a;border-radius:6px;color:#cfe7dc;font:12px/1.4 "Cascadia Mono","Cascadia Code",Consolas,monospace;padding:12px;display:grid;gap:10px}
+.k8 .hd{display:flex;justify-content:space-between;align-items:center}.k8 .hd b{font-weight:400;letter-spacing:.3em;color:#5cffa0}.k8 .hd span{color:#6f8a80;font-size:11px}
+.k8 .scr{position:relative;height:150px;border:1px solid #1f6f4a;background:repeating-linear-gradient(0deg,#0f1a1d 0 1px,transparent 1px 25px),repeating-linear-gradient(90deg,#0f1a1d 0 1px,transparent 1px 25px),#070c0e}
+.k8 .scr.sm{height:96px}
+.k8 .bars{position:absolute;left:10px;right:10px;top:26px;bottom:24px}
+.k8 .bars::before{content:"";position:absolute;left:0;right:0;bottom:0;height:42%;background:repeating-linear-gradient(90deg,#1f6f4a 0 8px,transparent 8px 12px)}
+.k8 .bars::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,#5cffa0 0 8px,transparent 8px 48px)}
+.k8 .ro{position:absolute;font-size:11px;color:#5cffa0}.k8 .tl{top:6px;left:10px}.k8 .tr{top:6px;right:10px}.k8 .bl{bottom:5px;left:10px;color:#6f8a80}.k8 .rb{bottom:5px;right:10px;color:#6f8a80}
+.k8 .ctr{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center}.k8 .ctr b{background:#06090b;padding:5px 12px;border:1px solid #1f6f4a;font-weight:400}
+.k8 .strip{display:grid;grid-template-columns:1.5fr .9fr 1.5fr .8fr;gap:12px}
+.k8 .fl{display:grid;gap:5px}.k8 .fl span,.k8 th{font-size:11px;color:#6f8a80;font-weight:400}
+.k8 .ch{display:flex;gap:4px}.k8 .ch i{font-style:normal;flex:1;text-align:center;padding:4px 2px;border:1px solid #1f6f4a;font-size:11px;color:#9fd8bd;white-space:nowrap}.k8 .ch .on{background:#5cffa0;border-color:#5cffa0;color:#04130b}
+.k8 table{width:100%;border-collapse:collapse;font-size:11px;table-layout:fixed}.k8 th{text-align:left;padding:4px 6px;border-bottom:1px solid #16242a}.k8 td{padding:7px 6px;border-bottom:1px solid #0f1a1d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k8 .pb{height:6px;background:#0f1a1d}.k8 .pb i{display:block;height:100%;background:#5cffa0}
+.k8 .am{color:#ffc247}.k8 .rd{color:#ff6b5e}.k8 .gn{color:#5cffa0}.k8 u{color:#cfe7dc}
+.k8 .ft{display:flex;gap:6px}.k8 .bn{flex:1;text-align:center;padding:7px 6px;border:1px solid #1f6f4a;font-size:11px;color:#9fd8bd}.k8 .bn.p{background:#5cffa0;border-color:#5cffa0;color:#04130b}
+.k8 .r2{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #0f1a1d;font-size:11px}.k8 .r2>span:first-child{color:#6f8a80}.k8 .r2 .ch{flex:none}.k8 .r2 .ch i{padding:3px 8px}
+.k8 .lk{display:flex;gap:14px;font-size:11px;color:#6f8a80;text-decoration:underline}
+
+.k9 .win{background:#0f0f10;border:1px solid #2a2a2e;border-radius:16px;color:#f5f5f2;font:12px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif;padding:18px}
+.k9 .app{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px}
+.k9 .hd{display:flex;justify-content:space-between;color:#8d8d93;font-size:11px}.k9 .hd b{color:#f5f5f2;font-weight:600;font-size:13px}
+.k9 .num{font:600 92px/.9 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.04em;margin:16px 0 6px;display:flex;align-items:flex-start;gap:6px}.k9 .num sup{font-size:14px;line-height:1;letter-spacing:0;font-weight:400;color:#8d8d93;margin-top:10px}
+.k9 .tabs{display:flex;gap:16px;border-bottom:1px solid #2a2a2e;color:#8d8d93}.k9 .tabs span{padding:6px 0;margin-bottom:-1px}.k9 .tabs .on{color:#f5f5f2;font-weight:600;border-bottom:2px solid #d7ff3e}
+.k9 .li{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #1f1f22}.k9 .li>span:first-child{color:#8d8d93}.k9 .li b{font-weight:600}
+.k9 .sl{position:relative;height:2px;background:#2a2a2e;margin:12px 0 6px}.k9 .sl i{position:absolute;left:0;width:36%;height:100%;background:#f5f5f2}.k9 .sl i::after{content:"";position:absolute;right:-6px;top:-5px;width:12px;height:12px;border-radius:50%;background:#f5f5f2}
+.k9 .drop{background:#19191b;border-radius:14px;padding:20px;display:flex;align-items:center;gap:14px}.k9 .plus{width:36px;height:36px;border-radius:50%;background:#d7ff3e;color:#10120a;display:grid;place-items:center;font-size:24px;font-weight:600;line-height:1;flex:none}.k9 .drop b{display:block;font-size:14px;font-weight:600}.k9 .drop span{color:#8d8d93;font-size:11px}
+.k9 .jb{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid #1f1f22;align-items:end}.k9 .jb b{font-weight:600}.k9 .jb small{color:#8d8d93;font-size:11px}
+.k9 .pc{grid-row:span 2;font:300 26px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.02em}
+.k9 .ln{grid-column:1/-1;height:2px;background:#2a2a2e;margin-top:6px}.k9 .ln i{display:block;height:100%;background:#d7ff3e}
+.k9 .ft{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 20px;margin-top:14px;color:#8d8d93}.k9 .pill{background:#d7ff3e;color:#10120a;font-weight:600;padding:9px 16px;border-radius:999px}.k9 .ft .pill{order:-1;flex-basis:100%;text-align:center}
+.k9 .tg{width:44px;height:26px;border-radius:13px;background:#d7ff3e;position:relative;flex:none;margin-top:22px}.k9 .tg::after{content:"";position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#10120a}
+.k9 .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#d7ff3e;margin-right:6px}
+.k9 .pill.w{display:block;margin:14px 0 0;text-align:center;padding:10px}.k9 .sec{display:block;text-align:center;padding:10px;font-weight:600}.k9 .sub{color:#8d8d93}
+</style>
+
+<section class="xb k7">
+<p class="xn">7. Console</p>
+<div class="stg">
+<div class="win app">
+<div>
+<div class="wm">RAWFRAME<span class="led">RTX 4060</span></div>
+<div class="lg">Target</div>
+<div class="ks"><div class="k big on">120<small>fps</small></div><div class="k big">60<small>fps</small></div><div class="k big">Patch<small>only</small></div></div>
+<div class="lg">Quality</div>
+<div class="qr"><div class="knob"></div><div class="lcd"><b>CQ 19</b><span>lower is better</span></div></div>
+<div class="lg">RIFE model</div>
+<div class="ks"><div class="k on">v4.6</div><div class="k">v4</div></div>
+<div class="lg">Encoder</div>
+<div class="ks"><div class="k">H.264</div><div class="k on">H.265</div><div class="k">Software</div></div>
+</div>
+<div class="bay">
+<div class="slot"><b>Drop videos here</b><span>or click to choose mp4, mov, mkv, webm</span></div>
+<div class="job"><div class="jt"><b>ranked_clutch_final.mp4</b><span>Interpolating 64%</span></div><div class="mt"><i style="width:64%"></i></div><small>Frame 2 304 of 3 600, about 0:41 left<u>Cancel</u></small></div>
+<div class="job"><div class="jt"><b>scrim_highlights_02.mov</b><span>Done</span></div><div class="mt"><i style="width:100%"></i></div><small>Saved to the output folder<u>Show</u></small></div>
+<div class="job bad"><div class="jt"><b>intro_take3.mkv</b><span>Failed</span></div><div class="mt"><i style="width:23%"></i></div><small>The disk is full. Free 2 GB, then retry.<u>Retry</u></small></div>
+<div class="ft"><div class="k pl">Open output folder</div><div class="k pl">Clear finished</div><div class="k cap">Open TikTok upload page</div></div>
+</div>
+</div>
+<div class="rw">
+<div class="win pop">
+<div class="wm">RAWFRAME<span class="led">App online</span></div>
+<div class="tal"><i class="lamp"></i><div><b>RawFrame is on</b><span>Press to switch off for this tab</span></div></div>
+<div class="lcd ln"><div><i>Tab</i>Armed, upload page found</div><div><i>App</i>Online, options in sync</div><div><i>Check</i>Passed 3 of 3</div></div>
+<div><div class="lg">Mode</div><div class="ks"><div class="k on">120</div><div class="k">60</div><div class="k">Patch</div><div class="k">Direct</div></div></div>
+<div class="two"><div><div class="lg">If the app is off</div><div class="ks"><div class="k on">Patch</div><div class="k">Stop</div></div></div><div><div class="lg">Badge on the page</div><div class="ks"><div class="k on">On</div><div class="k">Off</div></div></div></div>
+<div class="ck">Injection check<div class="k pl" style="padding:6px 12px">Run check now</div></div>
+<div class="k cap">Upload an enhanced clip</div>
+<div class="k pl">Open another upload tab</div>
+<div class="lk"><span>Download a video</span><span>Account stats</span></div>
+</div>
+<div class="pt"><b>Palette</b><div class="swt"><i style="background:#1b1b18"></i><i style="background:#0c0c0a"></i><i style="background:#e9e6dc"></i><i style="background:#d7ff3e"></i><i style="background:#ff5a3d"></i></div><b>Type</b><span>Bahnschrift for legends, Cascadia Mono for readouts</span><b>Idea</b><span>Keys you press, with a lamp on each one</span></div>
+</div>
+</div>
+</section>
+
+<section class="xb k8">
+<p class="xn">8. Scope</p>
+<div class="stg">
+<div class="win">
+<div class="hd"><b>RAWFRAME</b><span>RTX 4060, local engine ready</span></div>
+<div class="scr"><div class="bars"></div><span class="ro tl">In 30.00 fps</span><span class="ro tr">Out 120.00 fps</span><span class="ro bl">Bright bar: source frame. Dim bar: new frame.</span><span class="ro rb">mp4, mov, mkv, webm</span><div class="ctr"><b>Drop videos here, or click to choose</b></div></div>
+<div class="strip">
+<div class="fl"><span>Target</span><div class="ch"><i class="on">120 fps</i><i>60 fps</i><i>Patch</i></div></div>
+<div class="fl"><span>RIFE model</span><div class="ch"><i class="on">v4.6</i><i>v4</i></div></div>
+<div class="fl"><span>Encoder</span><div class="ch"><i>H.264</i><i class="on">H.265</i><i>Soft</i></div></div>
+<div class="fl"><span>Quality</span><div class="ch"><i>-</i><i class="on">CQ 19</i><i>+</i></div></div>
+</div>
+<table><tr><th style="width:34%">File</th><th style="width:17%">Stage</th><th style="width:25%">Progress</th><th style="width:10%">Left</th><th style="width:14%"></th></tr>
+<tr><td>ranked_clutch_final.mp4</td><td class="gn">Interpolate</td><td><div class="pb"><i style="width:64%"></i></div></td><td>0:41</td><td><u>Cancel</u></td></tr>
+<tr><td>scrim_highlights_02.mov</td><td class="gn">Done</td><td><div class="pb"><i style="width:100%"></i></div></td><td>0:00</td><td><u>Show</u></td></tr>
+<tr><td>intro_take3.mkv</td><td class="rd">Disk full</td><td><div class="pb"><i style="width:23%;background:#ff6b5e"></i></div></td><td class="am">2 GB</td><td><u>Retry</u></td></tr></table>
+<div class="ft"><span class="bn">Open output folder</span><span class="bn">Clear finished</span><span class="bn p">Open TikTok upload page</span></div>
+</div>
+<div class="rw">
+<div class="win">
+<div class="hd"><b>RAWFRAME</b><span>App online</span></div>
+<div class="scr sm"><div class="bars"></div><span class="ro tl">On for this tab</span><span class="ro tr">Out 120.00 fps</span><span class="ro bl">Press to switch off</span></div>
+<div class="fl"><span>Mode</span><div class="ch"><i class="on">120 fps</i><i>60 fps</i><i>Patch</i><i>Direct</i></div></div>
+<div>
+<div class="r2"><span>If the app is off</span><div class="ch"><i class="on">Use patch</i><i>Stop</i></div></div>
+<div class="r2"><span>Badge on the page</span><div class="ch"><i class="on">On</i><i>Off</i></div></div>
+<div class="r2"><span>Injection check</span><span class="gn">Passed 3 of 3</span><div class="ch"><i>Run</i></div></div>
+<div class="r2"><span>This tab</span><span class="gn">Armed</span></div>
+<div class="r2"><span>Desktop app</span><span class="gn">Online, in sync</span></div>
+</div>
+<div class="ft"><span class="bn p">Upload an enhanced clip</span></div>
+<div class="ft"><span class="bn">Open another upload tab</span></div>
+<div class="lk"><span>Download a video</span><span>Account stats</span></div>
+</div>
+<div class="pt"><b>Palette</b><div class="swt"><i style="background:#06090b"></i><i style="background:#16242a"></i><i style="background:#1f6f4a"></i><i style="background:#5cffa0"></i><i style="background:#ffc247"></i><i style="background:#ff6b5e"></i></div><b>Type</b><span>Cascadia Mono throughout</span><b>Idea</b><span>A display that draws the frames being added</span></div>
+</div>
+</div>
+</section>
+
+<section class="xb k9">
+<p class="xn">9. Numeral</p>
+<div class="stg">
+<div class="win app">
+<div>
+<div class="hd"><b>RawFrame</b><span>RTX 4060 ready</span></div>
+<div class="num">120<sup>fps</sup></div>
+<div class="tabs"><span class="on">120</span><span>60</span><span>Patch only</span></div>
+<div class="li"><span>RIFE model</span><b>v4.6</b></div>
+<div class="li"><span>Encoder</span><b>H.265</b></div>
+<div class="li" style="border:0;padding-bottom:0"><span>Quality, lower is better</span><b>CQ 19</b></div>
+<div class="sl"><i></i></div>
+</div>
+<div>
+<div class="drop"><span class="plus">+</span><div><b>Drop videos here</b><span>or click to choose mp4, mov, mkv, webm</span></div></div>
+<div class="jb"><b>ranked_clutch_final.mp4</b><span class="pc">64%</span><small>Interpolating, about 41 seconds left</small><div class="ln"><i style="width:64%"></i></div></div>
+<div class="jb"><b>scrim_highlights_02.mov</b><span class="pc">Done</span><small>Saved to the output folder</small><div class="ln"><i style="width:100%"></i></div></div>
+<div class="ft"><span>Open output folder</span><span>Clear finished</span><span class="pill">Open TikTok upload page</span></div>
+</div>
+</div>
+<div class="rw">
+<div class="win">
+<div class="hd"><b>RawFrame</b><span><i class="dot"></i>App online</span></div>
+<div style="display:flex;justify-content:space-between"><div class="num" style="font-size:76px">On</div><i class="tg"></i></div>
+<div class="sub">120 fps render in the app, on this tab</div>
+<div class="tabs" style="margin-top:12px"><span class="on">120</span><span>60</span><span>Patch</span><span>Direct</span></div>
+<div class="li"><span>If the app is off</span><b>Use patch</b></div>
+<div class="li"><span>Badge on the page</span><b>On</b></div>
+<div class="li"><span>Injection check</span><b>Passed 3 of 3</b></div>
+<div class="li"><span>This tab</span><b><i class="dot"></i>Armed</b></div>
+<span class="pill w">Upload an enhanced clip</span>
+<span class="sec">Open another upload tab</span>
+<div class="lk" style="justify-content:center"><span>Download a video</span><span>Account stats</span></div>
+</div>
+<div class="pt"><b>Palette</b><div class="swt"><i style="background:#0f0f10"></i><i style="background:#19191b"></i><i style="background:#2a2a2e"></i><i style="background:#f5f5f2"></i><i style="background:#d7ff3e"></i></div><b>Type</b><span>Segoe UI Variable, very large for the one setting that matters</span><b>Idea</b><span>The chosen frame rate is the whole left side</span></div>
+</div>
+</div>
+</section>
+</main>
+</body>
+</html>

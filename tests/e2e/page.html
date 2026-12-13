@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stand-in page (served by tests/e2e.mjs under a tiktok.com address)</title>
+  <style>
+    body { margin: 0; padding: 30px; background: #1b1b1f; color: #eee; font: 14px "Segoe UI", sans-serif; }
+    .drop { box-sizing: border-box; width: 560px; height: 300px; padding: 24px; border: 1px dashed #555; border-radius: 12px;
+      display: grid; place-content: center; gap: 10px; text-align: center; }
+    .uploading { box-sizing: border-box; width: 560px; padding: 16px 20px; border: 1px solid #333; border-radius: 12px; display: flex; gap: 14px; }
+    [role="listbox"] { display: flex; flex-direction: column; width: 200px; background: #222; }
+    [hidden] { display: none !important; }
+    [role="option"] { padding: 6px 10px; cursor: pointer; }
+    pre { background: #000; padding: 8px; min-height: 60px; }
+  </style>
+</head>
+<body>
+  <h1>Upload</h1>
+  <div id="slot">
+    <div class="drop" data-e2e="select_video_container">
+      <b>Select video to upload</b><span>Or drag and drop it here</span>
+      <input id="file" type="file" accept="video/*">
+    </div>
+  </div>
+  <div class="uploading" id="uploading" hidden><span id="upname"></span><span id="uppct">0%</span></div>
+  <p data-e2e="video_visibility_container"><button id="combo" role="combobox" aria-haspopup="dialog" aria-expanded="false">Who can watch</button></p>
+  <div id="list" role="listbox" hidden>
+    <div role="option" data-value="0">Everyone</div>
+    <div role="option" data-value="1">Friends</div>
+    <div role="option" data-value="2">Only you</div>
+  </div>
+  <pre id="log"></pre>
+  <!-- from a host TikTok's own script policy allows; tests/e2e.mjs answers it -->
+  <script src="https://s20.tiktokcdn.com/__test/local-video-sdk.js"></script>
+  <script src="https://s20.tiktokcdn.com/__test/site.js"></script>
+</body>
+</html>

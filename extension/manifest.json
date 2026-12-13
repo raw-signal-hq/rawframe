@@ -1,0 +1,73 @@
+{
+  "manifest_version": 3,
+  "name": "RawFrame",
+  "version": "2.4.1",
+  "description": "Keeps your TikTok uploads at 60/120 fps in original quality. Runs only on the TikTok upload page, locally: no account, no telemetry.",
+  "minimum_chrome_version": "111",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "RawFrame \u2014 only on TikTok Studio Upload",
+    "default_icon": {
+      "16": "icons/muted16.png",
+      "48": "icons/muted48.png",
+      "128": "icons/muted128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "downloads",
+    "declarativeNetRequest",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.tiktok.com/*",
+    "https://*.tikwm.com/*",
+    "https://tiktok-api-8czj.onrender.com/*",
+    "http://127.0.0.1:8798/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.tiktok.com/tiktokstudio/upload*",
+        "https://www.tiktok.com/creator-center/upload*"
+      ],
+      "js": [
+        "hooks.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.tiktok.com/tiktokstudio/upload*",
+        "https://www.tiktok.com/creator-center/upload*"
+      ],
+      "js": [
+        "mp4.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "cross_origin_embedder_policy": {
+    "value": "credentialless"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "bridge.html"
+      ],
+      "matches": [
+        "https://www.tiktok.com/*"
+      ]
+    }
+  ]
+}

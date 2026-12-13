@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RawFrame design example C: Switcher</title>
+<style>
+:root{
+  --desk:#23262a; --panel:#3a3e44; --panel-hi:#4b5058; --edge:#1c1e21; --well:#16181a;
+  --legend:#e8e6df; --dim:#aeb2b8; --amber:#ffb000; --green:#35d07f; --tally:#ff3b2f;
+  --font:Bahnschrift,"Segoe UI Variable Text","Segoe UI",sans-serif;
+  --lcd:"Cascadia Mono",Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--desk);color:var(--legend);font:13px/1.4 var(--font);padding:40px 32px 64px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.board{max-width:1100px;margin:0 auto}
+.intro h1{font:600 30px/1.1 var(--font);font-stretch:85%}
+.intro p{color:var(--dim);max-width:64ch;margin-top:8px;font:14px/1.45 "Segoe UI Variable Text","Segoe UI",sans-serif}
+.stage{display:flex;gap:48px;align-items:flex-start;flex-wrap:wrap;margin-top:36px}
+figure{margin:0}
+figcaption{color:var(--dim);font:12px "Segoe UI",sans-serif;margin-top:12px}
+
+.win{background:var(--panel);border:1px solid var(--edge);border-radius:10px;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 30px 70px rgba(0,0,0,.5)}
+.app{width:640px}
+.pop{width:360px}
+.caption{display:flex;align-items:center;height:32px;padding-left:12px;background:#2e3237;border-bottom:1px solid var(--edge);font-size:12px;color:var(--dim)}
+.caption .ctl{margin-left:auto;display:flex;font:10px "Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif}
+.caption .ctl span{width:44px;text-align:center}
+.deck{display:grid;grid-template-columns:236px 1fr}
+.controls{padding:16px;border-right:1px solid var(--edge);box-shadow:1px 0 0 rgba(255,255,255,.06)}
+.bus{padding:16px}
+.name{font:700 15px var(--font);font-stretch:80%;letter-spacing:.3em}
+
+/* engraved legends: the one place this direction uses capitals */
+.leg{margin:16px 0 6px;font:600 10.5px var(--font);font-stretch:85%;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.keys{display:grid;gap:6px}
+.keys.c2{grid-template-columns:1fr 1fr}
+.keys.c3{grid-template-columns:1fr 1fr 1fr}
+/* signature: lit keys. A key carries its own lamp, so state never needs a second label. */
+.key{position:relative;padding:15px 4px 8px;border:1px solid var(--edge);border-radius:5px;background:linear-gradient(var(--panel-hi),#41464d);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 2px 0 var(--edge);font:600 12.5px var(--font);font-stretch:88%}
+.key::before{content:"";position:absolute;top:6px;left:50%;width:16px;height:3px;margin-left:-8px;border-radius:2px;background:#22252a}
+.key[aria-pressed=true]{background:linear-gradient(#3b3f45,#43484f);box-shadow:inset 0 2px 5px rgba(0,0,0,.45);transform:translateY(1px)}
+.key[aria-pressed=true]::before{background:var(--green);box-shadow:0 0 8px var(--green)}
+.key.cap{background:linear-gradient(#f1efe8,#d8d5cc);color:#17191b;border-color:#0f1011}
+.key.cap::before{display:none}
+.key.cap{padding:11px 8px}
+.key.wide{width:100%}
+.key.plain::before{display:none}
+.key.plain{padding:10px 12px}
+
+.fader{margin-top:4px}
+.fader .rail{position:relative;height:26px}
+.fader .rail::before{content:"";position:absolute;left:0;right:0;top:11px;height:4px;border-radius:2px;background:var(--well);box-shadow:inset 0 1px 2px #000}
+.fader .rail i{position:absolute;left:36%;top:2px;width:14px;height:22px;margin-left:-7px;border-radius:3px;background:linear-gradient(#f1efe8,#cfccc3);box-shadow:0 2px 0 var(--edge)}
+.fader .rail i::after{content:"";position:absolute;left:6px;top:4px;bottom:4px;width:2px;background:#17191b}
+.fader .scale{display:flex;justify-content:space-between;font:10px var(--lcd);color:var(--dim)}
+
+/* readout wells */
+.lcd{padding:9px 11px;border-radius:5px;background:var(--well);box-shadow:inset 0 2px 5px #000,0 1px 0 rgba(255,255,255,.07);font:12px/1.55 var(--lcd);color:var(--amber)}
+.lcd div{display:flex;justify-content:space-between;gap:10px}
+.lcd span{opacity:.62}
+.slot{margin-top:12px;padding:14px;border:1.5px dashed #6c727b;border-radius:6px;text-align:center}
+.slot b{display:block;font-weight:600}
+.slot span{color:var(--dim);font:12px "Segoe UI",sans-serif}
+
+.chan{margin-top:10px;padding:10px 11px;border-radius:5px;background:var(--well);box-shadow:inset 0 2px 5px #000,0 1px 0 rgba(255,255,255,.07)}
+.chan-top{display:flex;align-items:baseline;gap:8px}
+.chan-top b{font:600 13px var(--font);font-stretch:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src{font:10px var(--lcd);color:var(--dim);white-space:nowrap}
+.state{margin-left:auto;font:11.5px var(--lcd);color:var(--amber);white-space:nowrap}
+.meter{margin-top:8px;height:9px;background:repeating-linear-gradient(90deg,#2a2d31 0 7px,transparent 7px 9px)}
+.meter i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--green) 0 7px,transparent 7px 9px)}
+.chan[data-tone=bad] .meter i{background:repeating-linear-gradient(90deg,var(--tally) 0 7px,transparent 7px 9px)}
+.chan[data-tone=bad] .state{color:var(--tally)}
+.chan[data-tone=ok] .state{color:var(--green)}
+.chan-foot{display:flex;gap:10px;margin-top:7px;font:12px "Segoe UI",sans-serif;color:var(--dim)}
+.chan-foot button{margin-left:auto;color:var(--legend);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+
+/* popup */
+.pad{padding:16px}
+.top{display:flex;align-items:center;justify-content:space-between}
+.top small{font:11px var(--lcd);color:var(--dim)}
+.tally{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:13px 14px;border:1px solid var(--edge);border-radius:6px;background:linear-gradient(#3b3f45,#43484f);box-shadow:inset 0 2px 5px rgba(0,0,0,.45);text-align:left}
+.tally i{flex:none;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff9a92,var(--tally) 55%,#a3160d);box-shadow:0 0 14px rgba(255,59,47,.75)}
+.tally b{display:block;font:600 15px var(--font);font-stretch:90%}
+.tally span{font:12px "Segoe UI",sans-serif;color:var(--dim)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.checkrow{display:flex;align-items:center;gap:10px;margin-top:14px;font:12px "Segoe UI",sans-serif;color:var(--dim)}
+.checkrow em{font:normal 11.5px var(--lcd);color:var(--green)}
+.checkrow .key{margin-left:auto}
+.stack{display:grid;gap:6px;margin-top:14px}
+.more{display:flex;gap:16px;margin-top:12px;font:12px "Segoe UI",sans-serif}
+.more button{text-decoration:underline;text-underline-offset:3px}
+.note{margin-top:12px;color:var(--dim);font:11.5px/1.45 "Segoe UI",sans-serif}
+
+.tokens{display:flex;flex-wrap:wrap;gap:20px 28px;margin-top:44px;padding-top:20px;border-top:1px solid #3a3e44;font:12px "Segoe UI",sans-serif;color:var(--dim)}
+.sw{display:flex;align-items:center;gap:8px}
+.sw i{width:18px;height:18px;border-radius:4px;border:1px solid var(--edge)}
+.sw code{font:11px var(--lcd);color:var(--legend)}
+</style>
+</head>
+<body>
+<div class="board">
+  <header class="intro">
+    <h1>C. Switcher</h1>
+    <p>RawFrame as a piece of video hardware: a mid-grey control deck with keys you press and lamps that show what is live. The desktop app splits into controls on the left and the render queue on the right. Readouts sit in amber display wells, and the red tally lamp means one thing only: RawFrame is on for this tab.</p>
+  </header>
+
+  <div class="stage">
+    <figure>
+      <div class="win app">
+        <div class="caption">RawFrame<div class="ctl"><span>&#xE921;</span><span>&#xE922;</span><span>&#xE8BB;</span></div></div>
+        <div class="deck">
+          <div class="controls">
+            <div class="name">RAWFRAME</div>
+
+            <div class="leg">Mode</div>
+            <div class="keys c2"><button class="key" aria-pressed="true">120 fps</button><button class="key" aria-pressed="false">60 fps</button><button class="key" aria-pressed="false">Patch</button><button class="key" aria-pressed="false">Direct</button></div>
+
+            <div class="leg">RIFE model</div>
+            <div class="keys c2"><button class="key" aria-pressed="true">4.6</button><button class="key" aria-pressed="false">4.25</button></div>
+
+            <div class="leg">Encoder</div>
+            <div class="keys c3"><button class="key" aria-pressed="false">H.264</button><button class="key" aria-pressed="true">HEVC</button><button class="key" aria-pressed="false">AV1</button></div>
+
+            <div class="leg">Quality, lower is better</div>
+            <div class="fader"><div class="rail"><i></i></div><div class="scale"><span>14</span><span>19</span><span>24</span><span>28</span></div></div>
+
+            <div class="leg">Output</div>
+            <button class="key cap wide" type="button">Open output folder</button>
+          </div>
+
+          <div class="bus">
+            <div class="lcd">
+              <div>ENGINE <span>RTX 4060, ready</span></div>
+              <div>RECIPE <span>120 fps, RIFE 4.6, HEVC, CQ 19</span></div>
+            </div>
+            <div class="slot"><b>Drop videos here</b><span>or click to choose: mp4, mov, mkv, webm</span></div>
+
+            <article class="chan" data-tone="run">
+              <div class="chan-top"><b>ranked_clutch_final.mp4</b><span class="src">from extension</span><span class="state">64%  0:41</span></div>
+              <div class="meter"><i style="width:64%"></i></div>
+              <div class="chan-foot"><span>Rendering 30 to 120 fps</span><button type="button">Cancel</button></div>
+            </article>
+            <article class="chan" data-tone="ok">
+              <div class="chan-top"><b>scrim_highlights_02.mov</b><span class="state">Done</span></div>
+              <div class="meter"><i style="width:100%"></i></div>
+              <div class="chan-foot"><span>60 fps, 48.2 MB</span><button type="button">Show in folder</button></div>
+            </article>
+            <article class="chan" data-tone="bad">
+              <div class="chan-top"><b>intro_take3.mkv</b><span class="state">Stopped</span></div>
+              <div class="meter"><i style="width:23%"></i></div>
+              <div class="chan-foot"><span>The disk is full. Free 2 GB, then retry.</span><button type="button">Retry</button></div>
+            </article>
+          </div>
+        </div>
+      </div>
+      <figcaption>Desktop app, 640 px wide, two columns</figcaption>
+    </figure>
+
+    <figure>
+      <div class="win pop">
+        <div class="pad">
+          <div class="top"><div class="name">RAWFRAME</div><small>2.4.1</small></div>
+
+          <button class="tally" type="button" aria-pressed="true"><i></i><div><b>RawFrame is on</b><span>Press to switch off for this tab</span></div></button>
+
+          <div class="lcd" style="margin-top:12px">
+            <div>TAB <span>Ready, upload page found</span></div>
+            <div>APP <span>Connected, RTX 4060, idle</span></div>
+          </div>
+
+          <div class="leg">Mode</div>
+          <div class="keys c2"><button class="key" aria-pressed="true">120 fps</button><button class="key" aria-pressed="false">60 fps</button><button class="key" aria-pressed="false">Patch</button><button class="key" aria-pressed="false">Direct</button></div>
+
+          <div class="pair">
+            <div><div class="leg">If the app is off</div>
+              <div class="keys c2"><button class="key" aria-pressed="true">Patch</button><button class="key" aria-pressed="false">Direct</button></div></div>
+            <div><div class="leg">Badge on the page</div>
+              <div class="keys c2"><button class="key" aria-pressed="true">Show</button><button class="key" aria-pressed="false">Hide</button></div></div>
+          </div>
+
+          <div class="checkrow">Injection check <em>passed 14:52</em><button class="key plain" type="button">Run check now</button></div>
+
+          <div class="stack">
+            <button class="key cap wide" type="button">Upload an enhanced clip</button>
+            <button class="key plain wide" type="button">Open another upload tab</button>
+          </div>
+          <div class="more"><button type="button">Download a video</button><button type="button">Account stats</button></div>
+          <p class="note">Runs only on the TikTok Studio upload page, and only on this PC.</p>
+        </div>
+      </div>
+      <figcaption>Extension popup, 360 px wide</figcaption>
+    </figure>
+  </div>
+
+  <div class="tokens">
+    <div class="sw"><i style="background:#3a3e44"></i>Panel <code>#3a3e44</code></div>
+    <div class="sw"><i style="background:#16181a"></i>Display well <code>#16181a</code></div>
+    <div class="sw"><i style="background:#e8e6df"></i>Legend and keycap <code>#e8e6df</code></div>
+    <div class="sw"><i style="background:#ffb000"></i>Readout <code>#ffb000</code></div>
+    <div class="sw"><i style="background:#35d07f"></i>Lamp <code>#35d07f</code></div>
+    <div class="sw"><i style="background:#ff3b2f"></i>Tally <code>#ff3b2f</code></div>
+    <div class="sw">Type <code>Bahnschrift, Cascadia Mono</code></div>
+  </div>
+</div>
+</body>
+</html>

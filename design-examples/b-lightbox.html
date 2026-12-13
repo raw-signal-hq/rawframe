@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RawFrame design example B: Lightbox</title>
+<style>
+:root{
+  --table:#dfe5e7; --panel:#f8fafa; --line:#c9d1d4; --ink:#121517; --mute:#566065;
+  --film:#15191b; --empty:#2b3236;
+  --cyan:#00a3c4; --green:#0f9d47; --red:#d3261c; --yellow:#e2c100; --magenta:#bf2397; --blue:#1d2fd0;
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --display:"Franklin Gothic Medium","Franklin Gothic","Segoe UI Variable Display",sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--table);color:var(--ink);font:13px/1.45 var(--font);padding:40px 32px 64px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.board{max-width:1040px;margin:0 auto}
+.intro h1{font:400 30px/1.1 var(--display)}
+.intro p{color:var(--mute);max-width:64ch;margin-top:8px;font-size:14px}
+.stage{display:flex;gap:56px;align-items:flex-start;flex-wrap:wrap;margin-top:36px}
+figure{margin:0}
+figcaption{color:var(--mute);font-size:12px;margin-top:12px}
+
+.win{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 24px 60px rgba(18,21,23,.18)}
+.app{width:480px}
+.pop{width:360px}
+.caption{display:flex;align-items:center;height:32px;padding-left:12px;font-size:12px;color:var(--mute)}
+.caption .ctl{margin-left:auto;display:flex;font:10px "Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif}
+.caption .ctl span{width:44px;text-align:center}
+/* signature: the colour-bar strip. The same seven colours are the status colours below. */
+.bars{display:flex;height:5px}
+.bars i{flex:1}
+.body{padding:20px}
+.name{font:400 22px/1 var(--display)}
+
+/* options written as one sentence */
+.recipe{margin-top:14px;font-size:14px;line-height:2.2;color:var(--mute)}
+.pick{display:inline-flex;align-items:center;gap:6px;padding:1px 9px 2px;margin:0 1px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font-weight:600;line-height:1.5}
+.pick::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(45deg) translateY(-2px)}
+.engine{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--mute)}
+.led{width:8px;height:8px;border-radius:50%;background:var(--green)}
+
+.reel{margin-top:20px;display:grid;gap:16px}
+.clip-top{display:flex;align-items:baseline;gap:8px}
+.clip-top b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.from{font-size:11px;color:var(--magenta);white-space:nowrap}
+.from::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--magenta);margin-right:5px}
+.state{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* a strip of frames with sprocket holes; filled frames are rendered frames */
+.strip{position:relative;display:flex;gap:2px;margin-top:7px;padding:9px 7px;background:var(--film);border-radius:3px}
+.strip::before,.strip::after{content:"";position:absolute;left:7px;right:7px;height:3px;background:repeating-linear-gradient(90deg,var(--panel) 0 5px,transparent 5px 12px);opacity:.85}
+.strip::before{top:3px}
+.strip::after{bottom:3px}
+.strip i{flex:1;height:30px;border-radius:1px;background:var(--empty)}
+.strip i.on{background:linear-gradient(160deg,#39525c,#9fb7bd 55%,#e6d9b8)}
+.strip.alt i.on{background:linear-gradient(200deg,#3f3a57,#a58fb0 50%,#f0c9a8)}
+.strip i.head{box-shadow:0 0 0 2px var(--cyan)}
+.clip[data-tone=bad] .strip i:not(.on){background:repeating-linear-gradient(135deg,var(--empty) 0 3px,#3a2a2a 3px 6px)}
+.under{display:flex;gap:10px;margin-top:7px;font-size:12px;color:var(--mute)}
+.under .dot{flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px}
+.under button{margin-left:auto;color:var(--ink);font-weight:600;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
+
+.drop{margin-top:20px;padding:14px;border:1.5px dashed #9aa6ab;border-radius:8px;text-align:center;color:var(--mute)}
+.drop b{color:var(--ink);font-weight:600}
+.foot{display:flex;gap:8px;margin-top:14px}
+.btn{flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--ink);font-weight:600}
+.btn.primary{background:var(--ink);color:#fff}
+
+/* popup */
+.top{display:flex;align-items:center;gap:12px}
+.switch{margin-left:auto;position:relative;width:46px;height:26px;border-radius:13px;background:var(--ink)}
+.switch::after{content:"";position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+.switch.sm{width:36px;height:20px;border-radius:10px;margin:0}
+.switch.sm::after{top:2px;right:2px;width:16px;height:16px}
+.lead{margin-top:10px;font-size:15px;line-height:1.35}
+.lead span{color:var(--mute)}
+.rows{margin-top:16px;border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row > :last-child{margin-left:auto}
+.row.stack{display:block}
+.row small{display:block;font-size:11.5px;color:var(--mute)}
+.seg{display:flex;margin-top:7px;border:1px solid var(--ink);border-radius:7px;overflow:hidden}
+.seg button{flex:1;padding:6px 0;font-size:12.5px;border-left:1px solid var(--ink)}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff;font-weight:600}
+.value{font-weight:600}
+.link{font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.status{margin-top:14px;display:grid;gap:6px;font-size:12.5px}
+.status div{display:flex;gap:8px;align-items:baseline}
+.status .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--green);transform:translateY(-1px)}
+.status span{color:var(--mute)}
+.more{display:flex;gap:16px;margin-top:12px}
+.note{margin-top:12px;color:var(--mute);font-size:11.5px}
+
+.tokens{display:flex;flex-wrap:wrap;gap:20px 28px;margin-top:44px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.sw{display:flex;align-items:center;gap:8px}
+.sw i{width:18px;height:18px;border-radius:4px;border:1px solid var(--line)}
+.sw code{font:11px Consolas,monospace;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="board">
+  <header class="intro">
+    <h1>B. Lightbox</h1>
+    <p>A light, calm direction, like clips laid out on a viewing table. Each video is a strip of film that fills in frame by frame as it renders. The options read as one plain sentence, and the status colours come from a broadcast test pattern, so colour only ever means a state.</p>
+  </header>
+
+  <div class="stage">
+    <figure>
+      <div class="win app">
+        <div class="caption">RawFrame<div class="ctl"><span>&#xE921;</span><span>&#xE922;</span><span>&#xE8BB;</span></div></div>
+        <div class="bars"><i style="background:#c8ccce"></i><i style="background:var(--yellow)"></i><i style="background:var(--cyan)"></i><i style="background:var(--green)"></i><i style="background:var(--magenta)"></i><i style="background:var(--red)"></i><i style="background:var(--blue)"></i></div>
+        <div class="body">
+          <div class="name">RawFrame</div>
+          <p class="recipe">Render at <button class="pick" type="button">120 fps</button> with <button class="pick" type="button">RIFE 4.6</button>, then encode as <button class="pick" type="button">HEVC</button> at quality <button class="pick" type="button">19</button></p>
+          <div class="engine"><i class="led"></i>Engine ready on the RTX 4060</div>
+
+          <div class="reel">
+            <article class="clip" data-tone="run">
+              <div class="clip-top"><b>ranked_clutch_final.mp4</b><span class="from">sent from TikTok</span><span class="state">64%</span></div>
+              <div class="strip"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on head"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="under"><i class="dot" style="background:var(--cyan)"></i><span>Rendering 30 to 120 fps. About 41 seconds left.</span><button type="button">Cancel</button></div>
+            </article>
+            <article class="clip" data-tone="ok">
+              <div class="clip-top"><b>scrim_highlights_02.mov</b><span class="state">48.2 MB</span></div>
+              <div class="strip alt"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div>
+              <div class="under"><i class="dot" style="background:var(--green)"></i><span>Done at 60 fps.</span><button type="button">Show in folder</button></div>
+            </article>
+            <article class="clip" data-tone="bad">
+              <div class="clip-top"><b>intro_take3.mkv</b><span class="state">Stopped</span></div>
+              <div class="strip"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="under"><i class="dot" style="background:var(--red)"></i><span>The disk is full. Free 2 GB, then retry.</span><button type="button">Retry</button></div>
+            </article>
+          </div>
+
+          <div class="drop"><b>Drop videos anywhere in this window</b>, or click to choose</div>
+          <div class="foot"><button class="btn primary" type="button">Open output folder</button></div>
+        </div>
+      </div>
+      <figcaption>Desktop app, 480 px wide</figcaption>
+    </figure>
+
+    <figure>
+      <div class="win pop">
+        <div class="bars"><i style="background:#c8ccce"></i><i style="background:var(--yellow)"></i><i style="background:var(--cyan)"></i><i style="background:var(--green)"></i><i style="background:var(--magenta)"></i><i style="background:var(--red)"></i><i style="background:var(--blue)"></i></div>
+        <div class="body">
+          <div class="top"><div class="name">RawFrame</div><button class="switch" type="button" role="switch" aria-checked="true" aria-label="RawFrame on this tab"></button></div>
+          <p class="lead">On for this tab. <span>Your next upload keeps 120 fps.</span></p>
+
+          <div class="rows">
+            <div class="row stack">Mode
+              <div class="seg"><button aria-pressed="true">120 fps</button><button aria-pressed="false">60 fps</button><button aria-pressed="false">Patch</button><button aria-pressed="false">Direct</button></div>
+            </div>
+            <div class="row"><div>If the app is off<small>What to do without the desktop app</small></div><button class="pick" type="button">Patch</button></div>
+            <div class="row"><div>Badge on the upload page</div><button class="switch sm" type="button" role="switch" aria-checked="true" aria-label="Badge on the upload page"></button></div>
+            <div class="row"><div>Injection check<small>Passed at 14:52</small></div><button class="link" type="button">Run check now</button></div>
+          </div>
+
+          <div class="status">
+            <div><i class="dot"></i><b>This tab</b><span>Ready. Pick a video on TikTok.</span></div>
+            <div><i class="dot"></i><b>Desktop app</b><span>Connected, nothing rendering.</span></div>
+          </div>
+
+          <div class="foot"><button class="btn primary" type="button">Upload an enhanced clip</button></div>
+          <div class="foot" style="margin-top:8px"><button class="btn" type="button">Open another upload tab</button></div>
+          <div class="more"><button class="link" type="button">Download a video</button><button class="link" type="button">Account stats</button></div>
+          <p class="note">Runs only on the TikTok Studio upload page, and only on this PC.</p>
+        </div>
+      </div>
+      <figcaption>Extension popup, 360 px wide</figcaption>
+    </figure>
+  </div>
+
+  <div class="tokens">
+    <div class="sw"><i style="background:#f8fafa"></i>Panel <code>#f8fafa</code></div>
+    <div class="sw"><i style="background:#121517"></i>Ink <code>#121517</code></div>
+    <div class="sw"><i style="background:#00a3c4"></i>Rendering <code>#00a3c4</code></div>
+    <div class="sw"><i style="background:#0f9d47"></i>Done <code>#0f9d47</code></div>
+    <div class="sw"><i style="background:#d3261c"></i>Stopped <code>#d3261c</code></div>
+    <div class="sw"><i style="background:#bf2397"></i>From the extension <code>#bf2397</code></div>
+    <div class="sw">Type <code>Franklin Gothic Medium, Segoe UI</code></div>
+  </div>
+</div>
+</body>
+</html>

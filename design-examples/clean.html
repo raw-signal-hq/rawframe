@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RawFrame: three clean design examples</title>
+<style>
+:root{--bg-neutral:#e9e7df;--text-primary:#1a1a18}
+body{margin:0;padding:24px;background:#f7f6f1;font-family:"Segoe UI",system-ui,sans-serif}
+main{width:680px;margin:0 auto}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<main>
+<h2 class="sr-only">Three clean design examples for the RawFrame desktop app and extension popup, each shown as two side-by-side mockups.</h2>
+<style>
+.t1{--b:#0d0d0b;--c:#1b1b17;--l:#2b2b25;--x:#f3f0e7;--s:#9a978b;--a:#d7ff3e;--oa:#0d0d0b;--hl:#d7ff3e;--ohl:#0d0d0b;--rr:0px;--sr:0px}
+.t2{--b:#fbfbf9;--c:#ecece7;--l:#d9d9d2;--x:#16170f;--s:#5f6056;--a:#16170f;--oa:#fbfbf9;--hl:#d7ff3e;--ohl:#16170f;--rr:10px;--sr:7px}
+.t3{--b:#1e232b;--c:#2b323d;--l:#363e4b;--x:#eef2f7;--s:#9ba7b6;--a:#9fd0ff;--oa:#0f2233;--hl:#9fd0ff;--ohl:#0f2233;--rr:14px;--sr:999px}
+.ex{margin:0 0 1.5rem}.exn{font-size:14px;font-weight:500;margin:0 0 8px;color:var(--text-primary)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:14px;background:var(--bg-neutral);border-radius:12px;align-items:start}
+.w{background:var(--b);color:var(--x);border:1px solid var(--l);border-radius:10px;padding:14px;font:12px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:grid;gap:12px}
+.w b{font-weight:600}.hd{display:flex;align-items:center;gap:8px;font-size:13px}.mk{width:10px;height:10px;background:var(--hl)}
+.st{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--s);font-size:11px}.dt{width:6px;height:6px;border-radius:50%;background:var(--hl)}
+.dz,.pw{border:1px dashed var(--l);border-radius:var(--rr);padding:16px 12px;text-align:center;display:grid;gap:2px}
+.dz span,.pw span,.w small,.w label,.lk{color:var(--s);font-size:11px}
+.pw{border-style:solid;text-align:left;display:flex;align-items:center;gap:10px;padding:12px}.pw div{display:grid;gap:2px;flex:1}
+.sw{width:34px;height:20px;border-radius:10px;background:var(--hl);position:relative;flex:none}.sw::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--ohl)}
+.f{display:grid;gap:5px}.w label{display:flex;justify-content:space-between}.w label em{font-style:normal;color:var(--x)}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.sg{display:flex;gap:2px;padding:2px;background:var(--c);border-radius:var(--sr)}
+.sg span{flex:1;text-align:center;padding:4px 2px;border-radius:var(--sr);font-size:11px;white-space:nowrap}
+.sg .on{background:var(--a);color:var(--oa);font-weight:600}
+.sl{height:14px;position:relative}.sl::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--l)}.sl i{position:absolute;left:36%;top:1px;width:12px;height:12px;border-radius:var(--sr);background:var(--x)}
+.jb{display:grid;gap:5px;padding-top:10px;border-top:1px solid var(--l)}.jt,.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.v{font-size:11px}.br{height:4px;background:var(--c);border-radius:var(--sr)}.br i{display:block;height:100%;background:var(--hl);border-radius:var(--sr)}
+.bt{display:flex;flex-wrap:wrap;gap:6px}.b{flex:1;text-align:center;padding:7px 6px;border:1px solid transparent;border-radius:var(--sr);background:var(--c);font-size:11px;font-weight:600;white-space:nowrap}
+.b.p{flex-basis:100%;background:var(--hl);color:var(--ohl)}.b.sm{flex:none;padding:3px 10px}
+.row{padding-top:10px;border-top:1px solid var(--l)}.row>span:first-child{color:var(--s);margin-right:auto}.lk{display:flex;gap:14px;text-decoration:underline}
+.t1 .dz,.t1 .pw{border:0;background:var(--c)}.t1 .v{color:var(--a)}
+.t1 .br{height:7px;background:repeating-linear-gradient(90deg,var(--l) 0 2px,transparent 2px 5px)}.t1 .br i{background:repeating-linear-gradient(90deg,var(--a) 0 2px,transparent 2px 5px)}
+.t2 .mk,.t2 .br i{background:var(--x)}.t2 .dt{background:#2f8a00}.t2 .b.p{border-color:var(--x)}.t2 .sg{background:none;border:1px solid var(--l)}.t2 .b{border-radius:var(--rr)}
+.t3 .sg{background:none;padding:0;gap:6px}.t3 .sg span{background:var(--c);padding:5px 2px}.t3 .sg .on{background:var(--a)}.t3 .dz,.t3 .pw{background:var(--c);border-color:transparent}.t3 .mk{border-radius:3px}.t3 .br{height:6px}
+</style>
+<div id="rf">
+<section class="ex t1">
+<p class="exn">1. Quiet dark</p>
+<div class="stage">
+<div class="w app">
+<div class="hd"><i class="mk"></i><b>RawFrame</b><span class="st"><i class="dt"></i>RTX 4060 ready</span></div>
+<div class="dz"><b>Drop videos here</b><span>or click to choose mp4, mov, mkv, webm</span></div>
+<div class="f"><label>Target</label><div class="sg"><span class="on">120 fps</span><span>60 fps</span><span>Patch only</span></div></div>
+<div class="g2" style="grid-template-columns:2fr 3fr">
+<div class="f"><label>RIFE model</label><div class="sg"><span class="on">v4.6</span><span>v4</span></div></div>
+<div class="f"><label>Encoder</label><div class="sg"><span>H.264</span><span class="on">H.265</span><span>Software</span></div></div>
+</div>
+<div class="f"><label>Quality, lower is better <em>CQ 19</em></label><div class="sl"><i></i></div></div>
+<div class="jb"><div class="jt"><b>ranked_clutch.mp4</b><span class="v">Interpolating 64%</span></div><div class="br"><i style="width:64%"></i></div><small>About 41 seconds left</small></div>
+<div class="jb"><div class="jt"><b>scrim_02.mov</b><span class="v">Done</span></div><div class="br"><i style="width:100%"></i></div><small>Saved to the output folder</small></div>
+<div class="bt"><span class="b p">Open TikTok upload page</span><span class="b">Open output folder</span><span class="b">Clear finished</span></div>
+</div>
+<div class="w pop">
+<div class="hd"><i class="mk"></i><b>RawFrame</b><span class="st"><i class="dt"></i>App online</span></div>
+<div class="pw"><div><b>RawFrame is on</b><span>120 fps render in the app</span></div><i class="sw"></i></div>
+<div class="f"><label>Mode</label><div class="sg"><span class="on">120 fps</span><span>60 fps</span><span>Patch</span><span>Direct</span></div></div>
+<div class="row"><span>Render options</span><span class="v">v4.6, H.265, CQ 19</span><span class="b sm">Edit</span></div>
+<div class="g2">
+<div class="f"><label>If the app is off</label><div class="sg"><span class="on">Use patch</span><span>Stop</span></div></div>
+<div class="f"><label>Badge on the page</label><div class="sg"><span class="on">On</span><span>Off</span></div></div>
+</div>
+<div class="row"><span>Injection check</span><span class="v">Passed 3 of 3</span><span class="b sm">Run check</span></div>
+<div class="row"><span>This tab</span><span class="v">Armed</span></div>
+<div class="row"><span>Desktop app</span><span class="v">Online, options in sync</span></div>
+<div class="bt"><span class="b p">Upload an enhanced clip</span><span class="b">Open another upload tab</span></div>
+<div class="lk"><span>Download a video</span><span>Account stats</span></div>
+</div>
+</div>
+</section>
+</div>
+<script>
+(()=>{const s=document.querySelector('#rf .ex');[['t2','2. Daylight'],['t3','3. Soft slate']].forEach(([c,n])=>{const k=s.cloneNode(true);k.className='ex '+c;k.querySelector('.exn').textContent=n;s.parentNode.appendChild(k)})})();
+</script>
+</main>
+</body>
+</html>

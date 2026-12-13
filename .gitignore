@@ -1,0 +1,20 @@
+# dependencies
+node_modules/
+
+# test scratch: screenshots, renders, test engines, backups (stay on disk, never tracked)
+tests/tmp/
+
+# caches
+__pycache__/
+*.pyc
+
+# logs
+*.log
+
+# runtime state the engine writes (the chosen options)
+app/settings.json
+
+# temp outputs
+*.tmp
+*.part
+*.bak

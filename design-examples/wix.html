@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RawFrame: three Wix-style design examples</title>
+<style>
+:root{--bg-neutral:#e9e7df;--text-primary:#1a1a18}
+body{margin:0;padding:24px;background:#f7f6f1;font-family:"Segoe UI",system-ui,sans-serif}
+main{width:680px;margin:0 auto}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<main>
+<h2 class="sr-only">Three design examples for the RawFrame desktop app and extension popup in the style of the Wix Design System, each shown as two side-by-side mockups.</h2>
+<link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+.t4{--b:#fff;--c:#f0f4f7;--l:#dfe5eb;--x:#000624;--s:#595d70;--a:#d6e6fe;--oa:#000624;--hl:#116dff;--ohl:#fff;--rr:8px;--sr:18px}
+.t5{--b:#000624;--c:#1a2040;--l:#2a3156;--x:#fff;--s:#acafc4;--a:#116dff;--oa:#fff;--hl:#116dff;--ohl:#fff;--rr:8px;--sr:18px}
+.t6{--b:#fff;--c:#f2f3f5;--l:#e2e3ea;--x:#131720;--s:#5f6470;--a:#e7f0ff;--oa:#116dff;--hl:#131720;--ohl:#fff;--rr:4px;--sr:4px}
+.ex{margin:0 0 1.5rem}.exn{font-size:14px;font-weight:500;margin:0 0 8px;color:var(--text-primary)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:14px;background:var(--bg-neutral);border-radius:12px;align-items:start}
+.w{background:var(--b);color:var(--x);border:1px solid var(--l);border-radius:10px;padding:14px;font:12px/1.4 "Wix Madefor Text","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:grid;gap:12px}
+.w b{font-weight:600}.hd{display:flex;align-items:center;gap:8px;font-size:13px}.mk{width:10px;height:10px;background:var(--hl);border-radius:2px}
+.st{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--s);font-size:11px}.dt{width:6px;height:6px;border-radius:50%;background:#25a55a}
+.dz,.pw{border:1px dashed var(--l);border-radius:var(--rr);padding:16px 12px;text-align:center;display:grid;gap:2px}
+.dz span,.pw span,.w small,.w label,.lk{color:var(--s);font-size:11px}
+.pw{border-style:solid;text-align:left;display:flex;align-items:center;gap:10px;padding:12px}.pw div{display:grid;gap:2px;flex:1}
+.sw{width:34px;height:20px;border-radius:10px;background:var(--hl);position:relative;flex:none}.sw::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--ohl)}
+.f{display:grid;gap:5px}.w label{display:flex;justify-content:space-between}.w label em{font-style:normal;color:var(--x)}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.sg{display:flex;gap:2px;padding:2px;background:var(--c);border-radius:var(--sr)}
+.sg span{flex:1;text-align:center;padding:4px 2px;border:1px solid transparent;border-radius:var(--sr);font-size:11px;white-space:nowrap}
+.sg .on{background:var(--a);color:var(--oa);font-weight:600}
+.sl{height:14px;position:relative}.sl::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--l)}.sl i{position:absolute;left:36%;top:1px;width:12px;height:12px;border-radius:50%;background:var(--hl)}
+.jb{display:grid;gap:5px;padding-top:10px;border-top:1px solid var(--l)}.jt,.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.v{font-size:11px}.br{height:4px;background:var(--l);border-radius:2px}.br i{display:block;height:100%;background:var(--hl);border-radius:2px}
+.bt{display:flex;flex-wrap:wrap;gap:6px}.b{flex:1;text-align:center;padding:6px 6px;border:1px solid var(--l);border-radius:var(--sr);background:var(--b);font-size:11px;font-weight:600;white-space:nowrap}
+.b.p{flex-basis:100%;background:var(--hl);border-color:var(--hl);color:var(--ohl)}.b.sm{flex:none;padding:2px 10px}
+.row{padding-top:10px;border-top:1px solid var(--l)}.row>span:first-child{color:var(--s);margin-right:auto}.lk{display:flex;gap:14px;color:#116dff}
+.t4 .sg{background:none;padding:0;gap:6px}.t4 .sg span{border-color:#a8caff;border-radius:6px}.t4 .sg .on{border-color:var(--hl)}
+.t4 .dz{border-color:var(--hl);background:#f4f7ff}.t4 .dz b{color:var(--hl)}.t4 .pw{background:#e7f0ff;border-color:transparent}.t4 .b{border-color:var(--hl);color:var(--hl)}.t4 .b.p{color:#fff}
+.t5 .dz,.t5 .pw{background:var(--c);border-color:transparent}.t5 .b{border-color:#5999ff;color:#a8caff}.t5 .b.p{border-color:var(--hl);color:#fff}.t5 .lk{color:#a8caff}
+.t6 .sw,.t6 .br i,.t6 .sl i{background:#116dff}.t6 .dz{background:var(--c);border-color:transparent}.t6 .sg{padding:0;gap:0;background:none;border:1px solid var(--l)}.t6 .sg .on{border-color:#116dff}
+</style>
+<div id="wx">
+<section class="ex t4">
+<p class="exn">4. Wix standard</p>
+<div class="stage">
+<div class="w app">
+<div class="hd"><i class="mk"></i><b>RawFrame</b><span class="st"><i class="dt"></i>RTX 4060 ready</span></div>
+<div class="dz"><b>Drop videos here</b><span>or click to choose mp4, mov, mkv, webm</span></div>
+<div class="f"><label>Target</label><div class="sg"><span class="on">120 fps</span><span>60 fps</span><span>Patch only</span></div></div>
+<div class="g2" style="grid-template-columns:2fr 3fr">
+<div class="f"><label>RIFE model</label><div class="sg"><span class="on">v4.6</span><span>v4</span></div></div>
+<div class="f"><label>Encoder</label><div class="sg"><span>H.264</span><span class="on">H.265</span><span>Software</span></div></div>
+</div>
+<div class="f"><label>Quality, lower is better <em>CQ 19</em></label><div class="sl"><i></i></div></div>
+<div class="jb"><div class="jt"><b>ranked_clutch.mp4</b><span class="v">Interpolating 64%</span></div><div class="br"><i style="width:64%"></i></div><small>About 41 seconds left</small></div>
+<div class="jb"><div class="jt"><b>scrim_02.mov</b><span class="v">Done</span></div><div class="br"><i style="width:100%"></i></div><small>Saved to the output folder</small></div>
+<div class="bt"><span class="b p">Open TikTok upload page</span><span class="b">Open output folder</span><span class="b">Clear finished</span></div>
+</div>
+<div class="w pop">
+<div class="hd"><i class="mk"></i><b>RawFrame</b><span class="st"><i class="dt"></i>App online</span></div>
+<div class="pw"><div><b>RawFrame is on</b><span>120 fps render in the app</span></div><i class="sw"></i></div>
+<div class="f"><label>Mode</label><div class="sg"><span class="on">120 fps</span><span>60 fps</span><span>Patch</span><span>Direct</span></div></div>
+<div class="row"><span>Render options</span><span class="v">v4.6, H.265, CQ 19</span><span class="b sm">Edit</span></div>
+<div class="g2">
+<div class="f"><label>If the app is off</label><div class="sg"><span class="on">Use patch</span><span>Stop</span></div></div>
+<div class="f"><label>Badge on the page</label><div class="sg"><span class="on">On</span><span>Off</span></div></div>
+</div>
+<div class="row"><span>Injection check</span><span class="v">Passed 3 of 3</span><span class="b sm">Run check</span></div>
+<div class="row"><span>This tab</span><span class="v">Armed</span></div>
+<div class="row"><span>Desktop app</span><span class="v">Online, options in sync</span></div>
+<div class="bt"><span class="b p">Upload an enhanced clip</span><span class="b">Open another upload tab</span></div>
+<div class="lk"><span>Download a video</span><span>Account stats</span></div>
+</div>
+</div>
+</section>
+</div>
+<script>
+(()=>{const s=document.querySelector('#wx .ex');[['t5','5. Wix dark'],['t6','6. Studio compact']].forEach(([c,n])=>{const k=s.cloneNode(true);k.className='ex '+c;k.querySelector('.exn').textContent=n;s.parentNode.appendChild(k)})})();
+</script>
+</main>
+</body>
+</html>

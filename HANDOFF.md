@@ -1,0 +1,676 @@
+# HANDOFF — RawFrame (2026-12-13)
+
+Renamed and redesigned build of the 60 fps upload extension, plus a local Windows desktop app.
+Nothing in the old folders was changed (`/` root = untouched original copy, `custom/` = "60fps IG" v1.1.0).
+
+_Layout: this folder is the whole RawFrame product — `extension/` is loadable, `app/` is its engine.
+The separate **Velvet** clone lives in `Desktop\Velvet\` with its own `extension/` + `app/`, port 8797
+and its own docs; the two trees share no file._
+
+## What exists now
+
+| Path | What |
+|---|---|
+| `extension/` | Extension **RawFrame 2.4.1** (MV3). Load unpacked from this folder. |
+| `app/` | Desktop app **RawFrame 2.4.1** (`RawFrame.pyw` window + `service.py` engine on 127.0.0.1:8798). Shortcut: Desktop `RawFrame.lnk`, and `RawFrame.lnk` here. |
+| `tests/` | `method.test.mjs`, `background.test.mjs`, `app_test.py`, `quality_test.py`, `e2e.mjs` (+ `e2e/`), popup shim `chrome-shim.js`. |
+| `.claude/launch.json` | Static server on :8811 for the popup test page (its `directory` still names the deleted `60fps-upload-manager-clone`; point it at `tests/`). |
+
+## Method (unchanged in effect, rebuilt)
+
+- `hooks.js` (page world, `document_start`): `JSON.stringify` rewrite (`post_type 2→3`, drops `draft` /
+  `canvas_config` / `vedit_segment_info`, `cloud_edit_is_use_video_canvas=false`) and the Direct-mode
+  8-byte decoy for `URL.createObjectURL`.
+- `mp4.js`: track-header patch (matrix element b = 1), real box walk, tkhd v0 and v1; `inspect()` reads
+  fps / frames / size / codec / patch without changing the file.
+- `content.js`: Patch / GPU file interception, Direct audience lock, overlay, badge, upload card.
+- Modes: `patch` (browser only), `gpu` (desktop app; fps / RIFE model / encoder / CQ, optional fallback
+  to Patch), `direct` (old "720"). Settings live in `chrome.storage.local`.
+
+## Changed in 2.1.0 (this session)
+
+Files: `rawframe/manifest.json`, `hooks.js`, `content.js`, `popup.html/.css/.js`, new `bridge.html` +
+`bridge.js`; `rawframe-app/service.py`; tests `method.test.mjs`, `quality_test.py`, `chrome-shim.js`, new
+`e2e.mjs` + `e2e/`. Removed: `tests/upload/` (replaced by the real-Chrome test).
+
+- **Scope lock.** Content scripts match only `tiktok.com/tiktokstudio/*`, `/creator-center/*`, `/upload*`,
+  and act only where the path is `/tiktokstudio/upload`, `/creator-center/upload` or `/upload`. The old
+  test was "URL contains /upload", which also matched e.g. `/@upload`. On every other site and every
+  other TikTok page the extension is not injected at all. TikTok Studio pages that are not the upload
+  page get the scripts (needed so in-app navigation to the upload page works) but they do nothing.
+  The HD button on feed videos is **removed** (it ran outside the upload page); "Original HD" download
+  is still in the popup. Host permission narrowed from `*.tiktok.com` to `www.tiktok.com`.
+- **Injection is proven, not assumed.** `hooks.js` answers a probe by sending a real post request
+  through the live `JSON.stringify` and reporting the result; a watchdog puts either hook back within
+  1 s if the page replaces it (and leaves a page wrapper around the hook alone). The badge says
+  "armed" only after the check passed ("not injected · reload page" otherwise). Popup: "This tab"
+  shows the result and the new **INJECTION CHECK / RUN CHECK NOW** cell runs it on demand.
+- **Bridge to the app.** TikTok's upload page sends `Cross-Origin-Embedder-Policy: require-corp` and
+  `upgrade-insecure-requests`. Requests to 127.0.0.1:8799 now go through a hidden frame of the
+  extension's own origin (`bridge.html`, manifest COEP `credentialless`), so Chrome asks for no
+  local-network permission on tiktok.com; the page's own fetch remains as fallback.
+- **App: colour.** Output was tagged BT.601 (`bt470bg`, no primaries/transfer) for a BT.709 source.
+  Now converted to and tagged with the source's own colour (BT.709 for HD), kept frames 45.3 / 45.9 dB.
+- **App: scene cuts.** The extract step also scores frame-to-frame change; across a clear hard cut the
+  last frame of the old shot is held instead of a RIFE ghost. Deliberately strict (score ≥ 0.28 and
+  2.5× its neighbours): measured on real gameplay, at lone motion spikes (score ≤ 0.20) RIFE's frame
+  beats a held frame (SSIM 0.90 vs 0.71), so cuts between similar-looking shots stay with RIFE.
+- Earlier the same day: `-shortest` removed (audio now md5-identical), app-rendered files accepted as
+  they are (patched and ≥ 59.5 fps → never rendered twice), `deliver()` verifies the upload field,
+  upload card stays on the page while TikTok uploads.
+
+## Account stats: "No public videos found" (2026-12-13, last)
+
+Files: `rawframe/background.js`, `rawframe/popup.js`, `tests/background.test.mjs`, `tests/chrome-shim.js`.
+
+- Cause is outside the extension: the third-party stats service (`tiktok-api-8czj.onrender.com`) answers
+  `{"success":false,"error":"argument of type 'NoneType' is not iterable"}` for that username. It gives
+  the identical answer for a name that does not exist, and works for public accounts (`tiktok`,
+  `khaby.lame` → 30 videos). So it cannot read that account's video list: private account, no public
+  videos, or a different handle. Which of the three could not be checked from here (TikTok and tikwm
+  both answer automated requests with a bot challenge, which was left alone).
+- Changed: that answer is now `ACCOUNT_UNREADABLE` and the popup says what the service can and cannot
+  do instead of "No public videos found"; an empty list is `NO_VIDEOS`.
+- `node tests/background.test.mjs` → all passed (new check for the unreadable account); message checked
+  in the Browser pane on the shim (`@private.account`).
+- Not done: stats for a private account. No source for that without TikTok's signed API.
+
+## Takes over the upload card, bar runs all the way (2026-12-13, last)
+
+Files: `rawframe/content.js`, `tests/e2e.mjs`, `tests/e2e/page.html`, `tests/e2e/site.js`.
+
+- Taken from the original `inject.js` (its `#k-inline-overlay`): the progress panel is no longer a box
+  over the page, it is placed **inside TikTok's upload card** (`[data-e2e="select_video_container"]`, or
+  the nearest box ≥ 320×250 around the file field; over the page only when neither exists).
+- One bar, five steps: Control 2 % → Read → Patch / Render (GPU progress mapped into 10–85 %) →
+  Verify 90–95 % → Inject 98 % → "Injected and verified" 100 %. TikTok gets the file only at Inject.
+- TikTok swaps the card for its editor once it has the file: the panel then carries on over the page
+  until it closes (`hold()`), instead of vanishing with the card.
+- After that the docked card follows **TikTok's own upload bar** ("TikTok is uploading · 48 %" with a
+  meter → "TikTok finished uploading the file"). Read from the page: a bare `NN%` text, a short
+  "upload… NN%" line, or `[role="progressbar"]`. If none shows within 60 s the card says so.
+- `rf:ping` / `rf:selftest` now also return `overlay` (`card` | `page` | `""`) and `last.upload`.
+- `node tests/method.test.mjs` → 88 passed. `node tests/e2e.mjs` → **35 passed, 0 failed** (5 new:
+  panel inside the card while the file is held, TikTok not given the file yet, panel survives the card
+  swap, card follows the upload bar, card reports finished). Screenshots viewed:
+  `tests/tmp/e2e-in-control.png`, `-in-control-2.png`, `e2e-injected.png`, `e2e-uploading.png`.
+- **Not verified on the real page:** that TikTok still uses `select_video_container`, and how its
+  upload percentage is written in the DOM. Both have fallbacks; the stand-in page only imitates them.
+
+## Audit against the original extension → 2.2.0 (2026-12-13, last)
+
+Files: `rawframe/manifest.json` (2.2.0, + `declarativeNetRequest`), `background.js`, `content.js`,
+`popup.html`, `popup.js`, `tests/e2e.mjs`, `tests/e2e/page.html`, `tests/e2e/site.js`.
+
+Read the original `inject.js`, `content.js`, `background.js` and the mode part of `popup.js` in full.
+
+| Original | RawFrame |
+|---|---|
+| `JSON.stringify` rewrite, all modes | same, plus self-test and watchdog |
+| Mode `720`: decoy object URL + audience held on Friends | Direct mode, same |
+| Mode `120`: server tkhd patch, optional H.264 encode | PATCH ONLY (in the browser) / GPU H.264 (local app) |
+| Mode `enhanced`: H.265 render + DNR block of `*local-video-sdk*` + one reload + audience on Friends | **was missing, added**: GPU + H.265 = Enhanced |
+| File pick / drop interception, in-card overlay, re-injection through `DataTransfer` + `change` | same |
+
+- **Added.** With RawFrame on and GPU + H.265: background installs dynamic rule 8846 (block
+  `*local-video-sdk*`, `script|xmlhttprequest|other`, limited to requests from tiktok.com pages); a page
+  that had already loaded the SDK reloads once (`sessionStorage.rawframe_sdk_reloaded`), never with a
+  video in flight (then the pill says "reload page · Enhanced"); the audience lock runs as in Direct.
+  Rule is rebuilt from `chrome.storage` on every change, install and startup. Pill says "Enhanced armed",
+  popup shows "ENCODER · ENHANCED MODE" and a note.
+- **Improved.** The Friends option was clicked once; a click the page was not ready for was lost
+  (found by the test). Now retried up to 5 times, 1.5 s apart.
+- **Left out on purpose** (not part of the method): the caption line the original appends to every post
+  ("Upload Method @.kuronai", an ad for its author, plus a zero-width space in Enhanced), the remote kill
+  switch ("METHOD BLOCKED"), Telegram login, device ban / account shield, usage logging, update check,
+  the 60 MB / 1080p limits of the author's server. HD button on feed videos: removed earlier (scope lock).
+- `node tests/e2e.mjs` → **45 passed, 0 failed** (10 new: rule installed / removed, page reloaded once,
+  SDK script really blocked in Chrome, no second reload, audience held in Enhanced and Direct, H.265
+  render through the app). `node tests/method.test.mjs` → 88 passed. Popup checked in the Browser pane.
+- **Not verified on the real page:** what blocking `local-video-sdk` does on TikTok today, and the
+  audience picker's current markup (both copied from the original as they are).
+
+## Upload button: clips from the app's folder (2026-12-13, last)
+
+Files: `rawframe-app/service.py` (2.2.0), `rawframe-app/RawFrame.pyw`, `rawframe/popup.html/.css/.js`,
+`rawframe/bridge.js`, `rawframe/content.js`, `tests/app_test.py`, `tests/e2e.mjs`.
+
+- Popup footer: **Upload an enhanced clip** → lists the app's output folder (`Videos\RawFrame`, newest
+  first, name / size / date). Click a clip → it is fetched from the app through the bridge frame and put
+  into TikTok's upload field through the normal path (panel in the card, "Already enhanced", verify,
+  inject, upload card). **Open folder** opens the folder in Explorer.
+- No upload page open: the popup stores `pendingClip {name, at}`, opens the upload page, and that page
+  takes the clip over when its upload field exists (ignored after 3 min). An upload page open in
+  another tab is used and brought to front.
+- App: `OUTPUT_DIR` now lives in `service.py` (`RAWFRAME_OUTPUT_DIR` / `RAWFRAME_PORT` env for tests);
+  new `POST /clips`, `POST /clip?name=`, `POST /open-folder`. **POST only and extension only**: Chrome
+  sends no `Origin` on an extension page's GET (seen in the test: `origin=None sec-fetch-site=cross-site`),
+  so a GET could not be told apart from a web page embedding the clip. A POST always names its caller;
+  tiktok.com and every other site get 403. `/clip` takes a bare file name inside the folder only.
+  Refusals are logged with the caller's origin.
+- Only clips enhanced **in the app window** are in that folder. Renders started from the upload page go
+  straight to TikTok and are not saved there.
+- `RAWFRAME_PORT=8797 python tests/app_test.py` → **13 passed** (4 new: list, send, path escape refused,
+  web pages refused). `node tests/e2e.mjs` → **52 passed, 0 failed** (7 new). The e2e starts its own
+  engine on port 8798 with `tests/tmp/clips` and routes only the folder requests to it, so the open app
+  and the real folder are untouched. `POST /open-folder` checked once by hand on that test folder
+  (Explorer window opened, closed again). `node tests/method.test.mjs` → 88 passed.
+- **Not done / not verified:** the app that was open during this work is the user's own instance
+  (2.1.0, started 05:59) and was not restarted: until it is closed and reopened the popup says "older
+  version". The popup branch that opens a new TikTok tab was not run in the test (it would load the real
+  site); only the hand-off it relies on was.
+
+## Real TikTok run, lost-link recovery, bridge key, bitrate ceiling → 2.2.1 (2026-12-13, last)
+
+Asked: enhance `Downloads\20250619_AgitatedHelplessFrog…_source.mp4` in the app, upload it with the
+extension, make sure all is optimal, prove the method.
+
+Files changed: `rawframe/content.js`, `rawframe/bridge.js`, `rawframe/background.js`,
+`rawframe/manifest.json` (2.2.1), `rawframe-app/service.py` (2.2.1), `rawframe-app/RawFrame.pyw`,
+`tests/e2e.mjs`.
+
+- **App**: `RawFrame.pyw` queues videos given on the command line (drop on the shortcut works).
+  Output: `Videos\RawFrame\…_source_120fps (3).mp4`, 1920×1080, 120/1, 3600 frames, BT.709, audio
+  identical to the source.
+- **Bitrate ceiling** (`encoder_args`, `BPP_CEILING = 0.20` bit/pixel/frame, H.264 only): NVENC H.264 at
+  CQ 16 was writing ~100 Mbit/s for a 5 Mbit/s source. Measured on a 5 s cut, original frames vs
+  source: 62.8 MB / 48.6 dB → 31.3 MB / 46.9 dB (libx264 CRF 19: 14.9 MB / 43.7 dB, unchanged).
+  Full clip 391.8 MB → 187.8 MB. H.265 left alone (a `-maxrate` there *raised* its bitrate).
+- **Real TikTok Studio page** (user's Chrome, signed in, via Claude in Chrome): picked a 5 s 60 fps cut
+  → RawFrame's panel took over TikTok's upload card, TikTok got nothing → app rendered 120 fps →
+  injected → TikTok: "Uploaded (14.18MB) 1080P"; card: 120 fps ✓, patch ✓, injected ✓, TikTok finished
+  uploading ✓. Screenshot taken. I pressed nothing after that.
+- **Why the first two tries hung**: every Claude-in-Chrome tool call on the tab unloads other
+  extensions' frames in it (bridge frame got `pagehide`, its fetch died, app logged "client went
+  away"). Hands off the tab during a render and it works. Not a user-facing bug, but a dead bridge used
+  to hang the flow forever, so:
+  - `content.js` `enhance()`: progress polls are the heartbeat; 3 unanswered (4 s each) → bridge is
+    rebuilt (`app.reset()`), file sent once more. `ask()` rebuilds once for a silent `status`.
+    `watched()` does the same for the Upload button's `clip` request.
+- **Bridge key** (hole I had left: tiktok.com may frame `bridge.html` and chose its own "secret"):
+  content script registers a one-time 48-hex key with the background (`rf:bridgeKey`, sender must be
+  the upload page, stored in `chrome.storage.session`); `bridge.js` serves only a frame whose address
+  carries a registered key, claims it once, binds one port.
+- **What TikTok serves** (read from the video pages of the account, web player): the 5 s test post
+  (posted 9:57 from that tab by the user, "Only me") and the earlier 120 fps posts of today and Dec 7,
+  all "Only me": one stream each, `normal_540_0`, 1024×576, **30 fps** (frame cadence measured 33.3 ms).
+  A public post from October: three streams, max 720p, all 30 fps. So "Only me" posts get TikTok's
+  baseline stream only and cannot show the method's result; nothing on the account shows > 30 fps on web.
+
+## Verified (actual runs, final code)
+
+- `node tests/method.test.mjs` → 88 passed, 0 failed (patch byte-identical to the old build on 5 real
+  files, inspect vs ffprobe, scope on 15 paths, self-test, watchdog).
+- `node tests/background.test.mjs` → all passed.
+- `python tests/app_test.py` → 9 passed (app closed first: it starts its own window on port 8799).
+- `python tests/quality_test.py "<60 fps clip>" 20` → 29 passed, 0 failed (exact 60/120 fps, audio
+  untouched, BT.709 tags, no false cut on plain footage, hard cut held with no ghost frame).
+- `node tests/e2e.mjs` → 30 passed, 0 failed. **Real Chrome 159, the real unpacked extension**, on a
+  throw-away profile; `tiktok.com` addresses are answered with a stand-in page carrying TikTok's real
+  upload-page security headers (`tests/e2e/tiktok-headers.json`). Covers: hooks in at `document_start`,
+  self-test over real messaging, real popup buttons, post rewrite, Patch, app-rendered file
+  byte-identical, GPU render by the real app through the bridge, Direct decoy, watchdog, and scope
+  (Studio non-upload page idle, in-app navigation re-arms, `/foryou`, `/@upload/video/…`,
+  `example.com/tiktokstudio/upload` → not present at all). Needs `tests/tmp/app120.mp4` and
+  `source30.mp4` (left by `quality_test.py`) and the app open.
+- Popup states checked in the Browser pane on the shim: passed / failed / not injected / not upload /
+  not TikTok, and the RUN CHECK NOW button.
+
+## Verified in the last session (final code, 2.2.1)
+
+- `node --check` on every `rawframe/*.js` and `tests/e2e.mjs`; `python -m py_compile rawframe-app/service.py`.
+- `node tests/method.test.mjs` → 88 passed, 0 failed.
+- `RAWFRAME_PORT=8797 python tests/app_test.py` → 13 passed, 0 failed (run before the version string
+  changed to 2.2.1; nothing else changed after).
+- `node tests/e2e.mjs` → 55 passed, 0 failed (Chrome 159; new: bridge killed before the render and
+  mid-render → rebuilt and delivered; a page-made bridge frame really loads and is served nothing).
+- App restarted on 2.2.1 (`/status` says 2.2.1).
+
+## NOT verified
+
+- **That TikTok plays the result above 30 fps.** Not shown by anything so far (see above). Needs a post
+  that is not "Only me", looked at after processing, best on the phone app.
+- The 188 MB full clip going in through the popup's Upload button on the real page (tool cannot click
+  the toolbar popup; file tool is capped at 10 MB). Covered in e2e with a 20 MB file only.
+- 2.2.1 content script on the real page (Chrome still runs the old one until the extension is reloaded).
+- Enhanced mode (SDK block, Friends lock) on the real page.
+- HDR / 10-bit sources: the frame chain is 8-bit.
+
+## Exact next step
+
+1. `chrome://extensions` → reload arrow on RawFrame (must show 2.2.1). **Until then GPU mode in the
+   user's Chrome is broken**: old content script, new `bridge.js` refuses its key.
+2. Popup → **Upload an enhanced clip** → `…_source_120fps (3).mp4` (188 MB); watch the card.
+3. To test the method for real: post with audience Everyone (user's own click), wait for processing,
+   then read the streams of the video page (`__UNIVERSAL_DATA_FOR_REHYDRATION__` →
+   `webapp.video-detail` → `itemStruct.video.bitrateInfo[].BitrateFPS`) or check on the phone.
+
+To rebuild the popup test page:
+`sed -e 's#<link rel="stylesheet" href="popup.css">#<base href="/rawframe/"><link rel="stylesheet" href="popup.css">#' -e 's#<script src="popup.js"></script>#<script src="/tests/chrome-shim.js"></script><script src="popup.js"></script>#' rawframe/popup.html > tests/tmp/popup-harness.html`
+then open `http://localhost:8811/tests/tmp/popup-harness.html?tab=upload|sent|broken|stale|feed|other`.
+
+## CoreMedia handler rename, opt-in → 2.3.1 (2026-12-13, last)
+
+FLOWTIK's "120 FPS" is a `-c copy` remux plus a wasm that renames the `hdlr` handler to Apple's
+`Core Media Video` / `Core Media Audio`. `tkhd` alone did nothing in the 2026-12-12 A/B, and this was
+the one transferable trick left untested. It ships **off by default** (`coremedia=1` to opt in), so the
+default output is unchanged byte for byte.
+
+- `service.py`: `patch_coremedia` / `coremedia_names` / `_rebuild_coremedia` / `_shift_chunks` /
+  `_copy_span`, called after `patch_tkhd` in both the `patch` and the render path. Only `moov` is held
+  in memory; the rename grows `hdlr` by 4 bytes, so ancestors are resized and every `stco`/`co64`
+  offset is moved by the same delta when `moov` sits in front of the data. Idempotent (0 when the name
+  already matches), a no-op on non-MP4, and it refuses to write a rebuild that lost top-level boxes.
+  `coremedia` is a validated option (400 on anything but 0/1), appears in `/options`, and is reported
+  in the `X-CoreMedia` header as the number of handlers renamed.
+- Extension: `gpuCoreMedia` travels with the other shared options (popup → background → `/options`),
+  popup row **APPLE HANDLER NAMES  ·  iPhone-style** (on/off, dimmed when the app is older), and
+  `renderParams` sends `coremedia=1` only when it is on.
+- `tests/coremedia_ab.py`: renders one source twice (default vs rename) and checks names, `mdat`
+  bytes, sample tables, SSIM, chunk offsets inside `mdat`, faststart and playability.
+
+Verified: A/B **16/16**, `app_test.py` **47/47**, `method.test.mjs` **101 passed**, `background.test.mjs`
+**28 passed**, `e2e.mjs` **98 passed**. Default output byte-identical to 2.3.0 on the same input
+(`sha256` equal), `coremedia=0` == no parameter, and an Apple `.mov` that already carries the names is
+left byte-identical.
+
+Quality suite: 26 passed, 3 failed — all three pre-existing and reproduced on `service.py.bak`:
+the two "audio is the untouched original" checks (the test clip is 44.1 kHz, the app normalises to
+48 kHz, so the audio is re-encoded by design) and one cut-ghost check (0.151 difference, identical on
+the old code).
+
+## Performance work (2.3.1)
+
+Measured on a 10 s 1080x1920 30→60 source, RTX 4060: **21.84 s** baseline, flat across runs.
+
+| Change | Time | Disk per 10 s | Kept-frame PSNR |
+|---|---|---|---|
+| PNG intermediates (2.3.0) | 21.84 s | 476 MB | 47.5 dB |
+| JPEG intermediates, `-q:v 2` (2.3.1) | 21.53–22.39 s | 41 MB | 43.6 dB |
+| `-q:v 1` | same as q2 | 41 MB | 43.6 dB |
+
+RIFE is the whole cost (~28 s standalone, ~90 % of the job), so encoder settings are irrelevant:
+`-rc-lookahead 20 -multipass fullres` on `hevc_nvenc` changed nothing (21.86 s) and measured *worse*,
+48.47 dB against 48.96 dB at the same bitrate — not enabled. The upload is also not a bottleneck:
+45 MB arrives in 16 ms (2.7 GB/s) over loopback, so `readinto`/bigger receive buffers are noise.
+RIFE thread split was swept — the shipped `-j 3:2:2` is already the fastest (`2:2:2` 34.6 s,
+`1:2:2` 67.3 s, `4:4:4` 28.7 s, `3:3:3` 28.0 s).
+
+The JPEG switch is a real quality trade (47.5 → 43.6 dB on kept frames, SSIM still 0.9914) taken for
+11x less disk — 3 min of 1080x1920 goes from 8.5 GB to 0.74 GB — and it keeps output bytes identical
+on smooth footage. To go back to lossless, one line: `-q:v` → `-compression_level 1` and `.jpg` →
+`.png` in the extract step, plus the two `count_frames` calls.
+
+## Temp folder leak fixed (2.3.1)
+
+`rawframe_src_*` folders are kept so Retry can re-render an upload, and `drop_source` only fires once a
+job ages out of `JOB_TTL`. But `JOBS` is in memory, so every restart orphaned its folders forever: 66
+had piled up. `sweep_stale_temp()` now runs in `open_server()`, after the port is confirmed ours and
+before serving, and deletes `%TEMP%
+awframe_*` older than `JOB_TTL` — so a folder in use by a render on
+another port survives. Verified 66 -> 2, recent ones kept.
+
+Also noticed while checking the output: the default already writes `Core Media Audio` on the audio
+handler (ffmpeg's own name for AAC), so only the video handler actually differs — one rename, and
+`X-CoreMedia` reports 1.
+
+## NOT verified (2.3.1)
+
+- **Whether the rename changes anything on TikTok.** Both variants are structurally valid and
+  byte-identical in every sample; the A/B verdict needs two posts.
+
+## Hardening pass → 2.3.0 (2026-12-13, session A, written 13:55)
+
+Written by the session that did the hardening spec (lock, sync, jobs, tray). It worked on
+`rawframe/` + `rawframe-app/` and finished its code at about 11:55. **After that another session changed
+the same tree** (2.3.1 CoreMedia / JPEG intermediates above, then a rename to `velvet/`, `velvet-app/`,
+new `velvet-forge/`, version 2.4.0, at 13:39–13:41). The rename and `velvet-forge/` are not described
+anywhere in this file. Session A made no edits after 11:55 except `tests/render_check.py` (new) and this
+section. Paths below use today's folder names.
+
+Files changed by session A: `velvet/manifest.json`, `background.js`, `content.js`, `bridge.js`,
+`hooks.js` (path test only), `popup.html/.css/.js`, new `icons/muted16|48|128.png`;
+`velvet-app/service.py`, `Velvet.pyw`; `tests/method.test.mjs`, `background.test.mjs` (rewritten, offline;
+`--live` for the lookup services), `app_test.py`, `e2e.mjs`, new `render_check.py`.
+`mp4.js` patch bytes and the `hooks.js` publish hook were not touched.
+
+- **Upload-page-only lock.** Manifest matches only `tiktokstudio/upload*` and `creator-center/upload*`
+  (bare `/upload` dropped), new `scripting` permission. TikTok moving to the upload page without a page
+  load: background `tabs.onUpdated` → `scripting.executeScript` (hooks in MAIN world, then `mp4.js` +
+  `content.js`). Armed state is per tab (`chrome.storage.session` `tab:<id>`), reported by the content
+  script (`rf:tabState`), dropped on navigation away or tab close. Toolbar: muted icon by default,
+  colour + `ON` when armed, `OFF` on the upload page with the switch off. The background asks the tab
+  for its address: `sender.url` stays at the address the document was loaded as (found by the e2e:
+  toolbar stayed muted and the bridge key would have been refused after in-app navigation).
+- **Popup.** Off the upload page the switch is disabled, reads "Only available on TikTok Studio
+  Upload", and the main button opens or focuses the upload tab. One selector `120 FPS | 60 FPS | Patch |
+  Direct`. Injection check on a full-width row. Status reads "Rendered in the Velvet app · 60 fps ·
+  …" (was "Rendered at 60 fps · 60 fps"). Download / Account stats in a small `MORE` row.
+  `popup.html?tab=<id>` names the tab when the popup is opened as a page (tests).
+- **One set of options.** `fps / model / encoder / cq` live in the app (`settings.json` with `updated`
+  ms). Background `syncOptions()`: `GET /options`, app newer or equal → pull, else `POST /options`
+  with `at`. Any shared change in the popup stamps `optionsAt`, which makes the background push at once;
+  the open popup syncs every 2.5 s; the content script syncs before each pick. Direct is popup-only, the
+  app keeps its target under it.
+- **Renders are jobs.** `POST /jobs?id=&name=…` → `GET /jobs/<id>` → `GET /jobs/<id>/file`; the id is made
+  by the extension, so a hand-over whose answer was lost is answered `known`, not rendered twice. A dead
+  bridge is rebuilt and asks about the same job. The id sits in `sessionStorage` (`rawframe_job`): a
+  reloaded tab waits for the job and injects the result. Job state carries `code` (`CANCELLED`, …).
+- **No double patch.** `content.js` `patchOnce()`: a file that carries the patch is handed on as the
+  same `File`. Engine: patch is the last write, then `verify_final` (header value, ffprobe, decode).
+- **Engine output**: `yuv420p`, BT.709 tags, range tv, `+faststart`, bitrate ceiling 0.20 bpp (H.264)
+  / 0.10 (H.265), audio copied when AAC 48 kHz else AAC 256k, VFR → CFR before RIFE, no RIFE when the
+  source is already at the target rate, stall guard. App window: real names, ETA, Cancel / Retry,
+  close-to-tray with Quit.
+
+Session A's own runs:
+
+| When | Tree | Run | Result |
+|---|---|---|---|
+| ~11:05 | 2.3.0 | `RAWFRAME_PORT=8797 python tests/app_test.py` | 47 passed, 0 failed |
+| ~11:55 | 2.3.0 | `node tests/e2e.mjs` (Chrome 159, own engine on 8799) | 98 passed, 0 failed (1st run 94/97: the `sender.url` bug + 2 test-timing misses) |
+| 13:48 | 2.4.0 as found | `node tests/method.test.mjs` | 101 passed, 0 failed |
+| 13:48 | 2.4.0 as found | `node tests/background.test.mjs` | 28 passed, 0 failed |
+| 13:49 | 2.4.0 as found | `python tests/render_check.py tests/tmp/real/src1080.mp4 120 h264_nvenc 16` | below |
+| 13:51 | 2.4.0 as found | `VELVET_PORT=8797 python tests/app_test.py` | 47 passed, 0 failed |
+
+`render_check` (8 s of the 1080p60 source, engine on port 8796, own folder): h264 High 1920×1080,
+964 frames, `avg_frame_rate 120/1`, `yuv420p`, `bt709` ×3 range tv, **50.46 Mbps video / 50.77 whole
+file** (ceiling 49.8, so about 1 % over on this short clip), AAC LC 48 kHz 285 kbps copied untouched,
+A/V offset 0.0 ms (source −36.3 ms, lead-in cut), 50,980,395 bytes, faststart, header value 1,
+playable. Re-inject: engine `patch_tkhd` → file unchanged; `mp4.js patchFile` → `already`, same File,
+bytes unchanged; sent through the app again as PATCH ONLY → byte-identical copy.
+
+Dropped / reloaded tab (in the 11:55 e2e): tab reloaded mid-render → app finished, new page fetched
+and injected the file, rendered once; tab closed mid-render → app finished, file kept, patched and
+checked, no "client disconnected" in the log.
+
+**Not verified by session A**
+
+- `node tests/e2e.mjs` on the 2.4.0 / Velvet tree: it needs port 8799 free and the Velvet app that is
+  open there (PID 17948, started 13:48, not by session A) was left alone.
+- The real toolbar popup (active-tab path) and the toolbar icon picture: e2e drives `popup.html?tab=`
+  and reads badge text / title only.
+- Options sync against the real app window in one run: popup ↔ `/options` is in the e2e, window ↔
+  `/options` in `app_test.py`.
+- Tray icon seen on screen (only `Shell_NotifyIcon`'s return value).
+- Nothing was posted on TikTok; the real upload page was not touched in this pass.
+
+**Exact next step**
+
+1. Decide which session owns the tree. Two sessions edited it today without a commit between them
+   (not a git repo); `*.bak` files from the rename are in `velvet/` and `velvet-app/`.
+2. Quit the Velvet app (tray → Quit), run `node tests/e2e.mjs`, start it again.
+3. `chrome://extensions` → reload the unpacked extension (folder is now `velvet/`; the old
+   `rawframe/` path no longer exists, so Chrome may need "Load unpacked" again).
+
+---
+
+## Revert to RawFrame + `velvet-forge/` (2026-12-13 ~14:20–14:40, session B)
+
+Two sessions had renamed this tree to Velvet at 13:39. Session B undid the rename of the **pair**
+(extension + its app must stay RawFrame, because that pair belongs to another extension) and kept only
+the separately built app, now **Velvet Forge**. Current state, all suites re-run green afterwards:
+`app_test.py` 47/47, `background` 28/28, `method` 101/101, `e2e` 98/98, `render_check.py` "no double
+patch on any path", `velvet-forge/smoke.py` 21/21, `quality_test.py` 26 pass + the same 3 known
+failures.
+
+**Name mapping applied (reverse of the 13:39 rename, pair only):**
+
+| From (13:39) | To (now) |
+|---|---|
+| `velvet/` | `rawframe/` — extension, `name` RawFrame, title `RawFrame — only on TikTok Studio Upload`, wordmark `R A W F R A M E` |
+| `velvet-app/` | `rawframe-app/`, `Velvet.pyw` → `RawFrame.pyw`, `velvet.ico` → `rawframe.ico` |
+| `VELVET_*` env | `RAWFRAME_*` (`RAWFRAME_PORT`, `RAWFRAME_SETTINGS`, `RAWFRAME_OUTPUT_DIR`, …) |
+| `velvet.log`, `velvet_src_*`, `Videos\Velvet` | `rawframe.log`, `velvet_src_*` → kept only as the Forge prefix, output `Videos\RawFrame` |
+
+The standalone app kept its own names throughout: `velvet-forge/`, `VelvetForge.pyw`, `VELVETFORGE_*`,
+`velvetforge.log`, `velvetforge_*` temp prefix, `Videos\Velvet Forge`, AppUserModelID `VelvetForge.App`.
+
+### Velvet Forge — isolation contract (do not let these collapse into RawFrame's)
+
+| Thing | Velvet Forge | RawFrame app | Why |
+|---|---|---|---|
+| Port | **8797** | 8799 | 8798 is taken by an unrelated node server (`C:\RE\ig its tiktok\app\server.mjs`) |
+| Settings | `velvet-forge/settings.json` | `rawframe-app/settings.json` | changing options in one must not move the other |
+| Log | `velvetforge.log` | `rawframe.log` | |
+| Temp | `%TEMP%\velvetforge_src_*`, `velvetforge_*` | `velvet_src_*`, `velvet_*` | each sweeps only its own |
+| Output | `~/Videos/Velvet Forge` | `~/Videos/RawFrame` | |
+| Accent | teal `#3ef0d0` | lime | two windows must be tellable apart at a glance |
+| Taskbar id | `VelvetForge.App` | `RawFrame.App` | separate taskbar entries/icons |
+
+`allow_reuse_address = False`, loopback bind only, single GPU worker, FIFO queue, `patch_tkhd` on every
+returned file — all inherited unchanged from `rawframe-app/service.py`. Velvet Forge sends its output
+through the same tkhd patch, so an enhanced file is accepted by the RawFrame extension too.
+
+**Engine hardening in the Forge copy (session B, from a Claude Code audit):** check-and-insert of a job
+under one lock with `job_id` reuse instead of a second upload; atomic `settings.json` write via
+`os.replace`; stale-writer guard on `set_options`; a running job keeps its queue slot until its
+`finally`; `port_owner()` only claims a listener whose `/status` reports `app == "Velvet Forge"` (so a
+foreign server on 8797 is no longer taskkilled); uploads capped at 16 GB with a 2 GB free-space
+reserve (413 / 507); CORS echoes the approved origin instead of `*`; `do_GET` swallows a body.
+
+**Still open:** the extension has to be re-loaded in `chrome://extensions` (its folder moved twice
+today), and the empty `C:\Users\vlxr-\Desktop\60fps-upload-manager-clone` can only be deleted after a
+restart (a `claude` host process holds it as its cwd). Shortcuts are correct again: Desktop
+`RawFrame.lnk` → `rawframe-app\RawFrame.pyw`, Desktop `Velvet Forge.lnk` and the copy in
+`velvet-forge\` → `velvet-forge\VelvetForge.pyw`. Nothing was posted on TikTok.
+
+## Back to RawFrame, new logo → 2.4.1 (2026-12-13, session A, written 14:44)
+
+The user asked session A to take the tree over: name it back to RawFrame, new logo, keep going.
+Another chat was still running things here while this was done (see "Open" below).
+
+**Files changed**
+
+- `velvet/` → `rawframe/` (folder), every `Velvet/velvet/VELVET` → `RawFrame/rawframe/RAWFRAME` in
+  `rawframe/*` and `tests/*` (wordmark `R A W F R A M E` in popup and overlay). Patch bytes and the
+  publish hook are untouched (method suite 101/101).
+- `rawframe/manifest.json`, `rawframe-app/service.py`: version **2.4.1** on both.
+- Logo: `rawframe/icons/icon|muted 16/48/128.png`, `rawframe-app/rawframe.ico` (7 sizes). Drawn by
+  `tests/make_logo.py` (`preview <png>` / `apply <suite root>`). Old pictures in `tests/tmp/bak/`.
+- `rawframe-app/service.py`:
+  - `source_frames()`: extracted frames are lossless PNG again while they fit (≤ 6 GB and ≤ ⅓ of free
+    disk), JPEG q1 only past that. `RAWFRAME_LOSSLESS_MB=0` forces JPEG (tests).
+    Measured on the 1080p60 clip, kept frames vs source: PNG path **44.1 dB / SSIM 0.9911**, JPEG path
+    39.6 dB / 0.9881.
+  - `encoder_args()`: `-maxrate` 0.96 × ceiling, `-bufsize` 1 s. Same clip: 48.52 Mbps whole file
+    (ceiling 49.8; was 50.5–50.8).
+- `rawframe/content.js`, `rawframe/bridge.js`: the Apple-handler-names choice now travels with each
+  job (`coremedia=0|1`, validated in the bridge) instead of relying on the options sync alone.
+- `tests/app_test.py`: last check waits up to 5 s for the port to close (it raced once: 46/1, then 47/0).
+- Desktop: `Velvet.lnk` → `RawFrame.lnk` → `rawframe-app\RawFrame.pyw`, icon `rawframe.ico`.
+- Parked in `tests/tmp/bak/`: the other chat's `*.bak` files, `rawframe-app/Velvet.lnk`, `velvet.log`.
+- Not touched: root originals, `custom/`, `velvet-forge/` (the other chat's second app), the folder
+  name `velvet-suite` (the other chat's shortcuts and `smoke.py` point into it).
+
+**Runs on the final tree (14:34–14:44)**
+
+| Run | Result |
+|---|---|
+| `node tests/method.test.mjs` | 101 passed, 0 failed |
+| `node tests/background.test.mjs` | 28 passed, 0 failed |
+| `RAWFRAME_PORT=8795 python tests/app_test.py` | 47 passed, 0 failed |
+| `node tests/e2e.mjs` (Chrome 159, RawFrame 2.4.1) | 98 passed, 0 failed |
+| `python tests/render_check.py tests/tmp/real/src1080.mp4 120 h264_nvenc 16` | 41.6 s; 1920×1080 h264 High, 120/1, yuv420p, bt709 tv, 48.22 Mbps video / 48.52 file, AAC 48 kHz copied, A/V 0.0 ms, 48,724,197 bytes, faststart, patched + playable, no double patch on any path |
+
+Screens looked at: `tests/tmp/e2e-popup-armed.png`, `tests/tmp/app-done.png` (name and title-bar icon),
+`tests/tmp/logo-preview.png`. App restarted from the Desktop shortcut: 8799 answers RawFrame 2.4.1.
+
+**Open**
+
+- The other chat was still active here at 14:40: `velvet-forge/smoke.py` force-kills whatever listens
+  on 8799 (`kill(RAW_PORT)`), which cut one e2e run at 69 passes. It should be stopped, or that line removed.
+- `quality_test.py` and `coremedia_ab.py` not rerun on 2.4.1. Toolbar icon not seen in the user's own
+  Chrome. TikTok-side fps proof still open (Only-me posts are 540p30). Nothing was posted.
+
+**Exact next step**
+
+1. `chrome://extensions` → remove the old RawFrame/Velvet entry → Load unpacked →
+   `C:\Users\vlxr-\Desktop\velvet-suite\rawframe`.
+2. Stop the other chat before any further edits here.
+
+## Own folder: `Desktop\RawFrame` (2026-12-13, session A, written 14:59)
+
+The user asked for an optimal path. RawFrame now lives alone in `C:\Users\vlxr-\Desktop\RawFrame`:
+
+| Was (`Desktop\velvet-suite\…`) | Is (`Desktop\RawFrame\…`) |
+|---|---|
+| `rawframe\` | `extension\`  ← Load unpacked from here |
+| `rawframe-app\` | `app\` (`RawFrame.pyw`, `service.py`, `settings.json`, `rawframe.log`) |
+| `tests\` | `tests\` (folder names updated in the 8 test files and `make_logo.py`) |
+| `HANDOFF.md` | copied; this copy is the live one |
+
+Left in `velvet-suite`: the untouched originals (root files, `custom/`, `analysis/`, docs, `.claude/`),
+`velvet-forge/` (the other chat's app) and its `ph_*.mp4`. Nothing there was edited.
+Desktop `RawFrame.lnk` → `Desktop\RawFrame\app\RawFrame.pyw`.
+
+Runs from the new folder (14:53–14:57): method 101/0, background 28/0,
+`RAWFRAME_PORT=8795 python tests/app_test.py` 47/0, `node tests/e2e.mjs` 98/0 (Chrome 159, RawFrame 2.4.1).
+App started from the shortcut: 8799 answers RawFrame 2.4.1 from `Desktop\RawFrame\app`.
+
+**Open**
+
+- `velvet-suite\velvet-forge\smoke.py` still looks for `..\rawframe-app` (gone) and still force-kills
+  whatever listens on 8799. Not edited (not session A's file).
+- Same as above: `quality_test.py` / `coremedia_ab.py` not rerun on 2.4.1; toolbar icon not seen in the
+  user's Chrome; nothing posted.
+
+**Exact next step**
+
+`chrome://extensions` → remove the old RawFrame/Velvet entry → Load unpacked →
+`C:\Users\vlxr-\Desktop\RawFrame\extension`.
+
+## Port 8799 → 8798 (2026-12-13, written 15:25)
+
+RawFrame now listens on **127.0.0.1:8798**, so `velvet-suite\velvet-forge\smoke.py` (kills whatever is
+on the old port) can no longer stop it. Port number only: no UI, feature or version change (2.4.1).
+
+**Files changed** (26 occurrences, byte-identical otherwise, line endings kept)
+
+`app/service.py` (default `PORT`), `app/RawFrame.pyw` (docstring), `extension/manifest.json`
+(`host_permissions`), `extension/background.js`, `bridge.js`, `content.js`, `popup.js`,
+`tests/e2e.mjs`, `tests/background.test.mjs`, `tests/quality_test.py`, `tests/coremedia_ab.py`.
+Shortcuts (`RawFrame.lnk` here and on the Desktop) carry no port: unchanged. No CSP names the port.
+
+**Passed (15:10–15:20)**
+
+| Run | Result |
+|---|---|
+| `node tests/method.test.mjs` | 101 passed, 0 failed |
+| `node tests/background.test.mjs` | 28 passed, 0 failed |
+| `RAWFRAME_PORT=8795 python tests/app_test.py` | 47 passed, 0 failed |
+| `node tests/e2e.mjs` (own engine on 8798) | 98 passed, 0 failed |
+
+App restarted from `app\` (old pid 14600, cwd checked, stopped): 8798 answers RawFrame 2.4.1, the old
+port has no listener.
+
+**Open**
+
+- Old port number still appears only in history: earlier sections of this file, `app/rawframe.log`,
+  and old scratch/backups in `tests/tmp/`. Left as records.
+- 8798 was once used by `C:\RE\ig its tiktok\app\server.mjs` (see the port table above). Free at
+  15:05; if that server is started again, whichever starts second fails to bind.
+- Not a git repo: nothing committed.
+
+**Exact next step**
+
+`chrome://extensions` → RawFrame → Reload (the new `host_permissions` entry only applies after a
+reload), then reload the TikTok upload tab.
+
+## Design examples (2026-12-13, written 15:45)
+
+Three static mockups of the desktop app + extension popup in `design-examples/` (new folder, nothing
+in `app/` or `extension/` touched): `a-cadence.html` (current look, frame-tick ruler),
+`b-lightbox.html` (light, film strips, sentence-style options), `c-switcher.html` (mid-grey hardware
+deck, lit keys). Sample data only. Checked by screenshot at 1180 px in the browser pane.
+21st AI generation was tried first and is locked on the free plan, so these are hand-built.
+
+**Exact next step**: user picks a direction (or a mix); nothing is applied to the real UI yet.
+
+## Design A "Cadence" applied (2026-12-13, written 15:56)
+
+The mockup `design-examples/a-cadence.html` applied to the real UI, on the existing layout (popup stays
+580 px / two columns, app stays 540 px). Version still 2.4.1.
+
+**What changed**
+
+- Progress bars are rulers of frame ticks (app job rows, popup "This tab" / "Desktop app" / stats).
+- Cadence ruler: in the app's drop area ("source" above "N fps out", follows Target) and in the popup's
+  on/off card (follows Mode; grey when off, darker when locked). Popup card height unchanged (78 px);
+  the app's drop area went from 78 to 108 px, so the window is 30 px taller.
+- Segmented controls sit in one track (2 px inset) instead of separate blocks.
+- Captions in sentence case ("Mode", "RIFE model", "Quality  ·  CQ n", ...). Button labels and the
+  strings the tests assert (`PASSED 3/3`, `EXTENSION`, `ONLY ON THE UPLOAD PAGE`) are unchanged.
+- Not taken from the mockup: rounded corners, the thin slider, the notched logo mark, comma separators.
+
+**Files**: `extension/popup.css`, `popup.html`, `popup.js`, `app/RawFrame.pyw`. Originals in
+`tests/tmp/bak-design-a/`. No test file edited.
+
+**Passed (15:47–15:55)**: method 101/0, background 28/0, `RAWFRAME_PORT=8795` app_test 47/0, e2e 98/0
+(run twice; second run after the height fix). Looked at `tests/tmp/app-rendering.png` and
+`tests/tmp/e2e-popup-armed.png`. App restarted on 8798.
+
+**Not checked**: popup in Direct / 120 / off / locked states by eye (only Patch + on), the stats and
+download views, display scales other than this PC's.
+
+**Exact next step**: `chrome://extensions` → RawFrame → Reload, then reload the TikTok upload tab.
+
+## Three clean design examples (2026-12-13, written 18:20)
+
+`design-examples/clean.html`: one page, three looks on the real controls (Quiet dark, Daylight, Soft
+slate), each with the desktop app and the popup side by side. Checked by screenshot at 760 px in the
+browser pane and shown inline in chat. Mockup only: nothing in `app/` or `extension/` changed.
+The popup mockup folds RIFE model / encoder / quality into one "Render options" row with an Edit
+button; that is a proposal, not how the real popup works today. Playwright MCP was not connected.
+
+**Exact next step**: user picks a look; then apply it to `extension/popup.*` and `app/RawFrame.pyw`.
+
+## Three Wix-style design examples (2026-12-13, written 18:23)
+
+`design-examples/wix.html`: looks 4 to 6 (Wix standard, Wix dark, Studio compact) on the same real
+controls as `clean.html`. The Wix connector only builds and manages websites, so its Wix Design System
+docs were used as the reference (component set confirmed there; the colour values are from memory, not
+read from the docs). Loads the "Wix Madefor Text" font from Google Fonts. Checked by screenshot at
+760 px and shown inline in chat. Mockup only: nothing in `app/` or `extension/` changed, and no
+Wix site was created.
+
+**Exact next step**: user picks one of looks 1 to 6; then apply it to `extension/popup.*` and
+`app/RawFrame.pyw`.
+
+## Design round 3: Console, Scope, Numeral (2026-12-13, written 18:30)
+
+User rejected the earlier mockups (`clean.html`, `wix.html`: one layout re-skinned, thumbnail size).
+`design-examples/round3.html` has three different layouts, all dark, full width: 7 Console (lit keys,
+knob, readouts), 8 Scope (frame display, mono, table queue), 9 Numeral (the frame rate as a huge
+numeral). Checked by screenshot in the browser pane; shown inline in chat. Mockup only: nothing in
+`app/` or `extension/` changed. Subframe and Figma connectors were suggested (not connected);
+the `/impeccable` skill is blocked for model invocation, the user has to type it.
+
+**Exact next step**: user picks a look (or says what is still wrong); then apply it.
+
+## Design 7 "Console" applied (2026-12-13, written 18:56)
+
+User picked look 7. It replaces Cadence in the real app and popup. Version stays 2.4.1.
+
+Files changed:
+- `app/RawFrame.pyw`: window rebuilt as a console. Left column: wordmark + GPU lamp, big Target keys
+  (120 / 60 / Patch), Quality knob (`Knob`: drag, wheel, arrow keys) with a CQ readout, RIFE model
+  and Encoder keys (`Key`, lit lamp bar on the chosen one). Right: recessed bay with the drop slot,
+  queue cards with a lamp meter, lime "Open TikTok upload page" key, two plain keys. New palette
+  constants and `LEGEND = "Bahnschrift"`. `draw_cadence` and `self.drop` are gone.
+- `extension/popup.css`: rewritten in the same look (tally key with a round lamp for the on/off
+  switch, keys with lamp bars, readout for the injection check, lamp meters, lime keycap, fader).
+  Quality and Apple handler names now share one row; the popup is about 574px tall, under
+  Chrome's 600px limit.
+- `extension/popup.html`: cadence ruler span removed. `extension/popup.js`: its four lines removed.
+- One-off patch script: `tests/tmp/apply_console_app.py`. Pre-Console copies: `tests/tmp/bak-console/`.
+
+Passed: `node tests/method.test.mjs` 101/0, `node tests/background.test.mjs` 28/0,
+`RAWFRAME_PORT=8795 python tests/app_test.py` 47/0, `node tests/e2e.mjs` 98/0 (run after the last
+CSS change). Screenshots looked at: `tests/tmp/app-rendering.png`, `e2e-popup-armed.png`,
+`e2e-popup-locked.png`, `e2e-popup-upload.png`. Not checked by screenshot: the popup's Download and
+Account stats views. App restarted from `app/` (pid 2784), answers on 127.0.0.1:8798; nothing on 8799.
+
+**Exact next step**: user reloads the extension at `chrome://extensions` and looks at both; fix
+anything they point out. To go back to Cadence, copy the four files from `tests/tmp/bak-console/`.

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RawFrame</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <!-- Same console as the RawFrame desktop app: wordmark, tally key, option keys, status rows, buttons. -->
+  <header class="head">
+    <i class="mark" aria-hidden="true"></i>
+    <span class="word">R A W F R A M E</span>
+    <span id="engineLine" class="engine mono" aria-live="polite">looking for the app…</span>
+  </header>
+
+  <!-- ───────────── main ───────────── -->
+  <main id="view-main" class="view">
+    <button id="power" class="zone" type="button" aria-pressed="false">
+      <i class="corner tl" aria-hidden="true"></i><i class="corner tr" aria-hidden="true"></i>
+      <i class="corner bl" aria-hidden="true"></i><i class="corner br" aria-hidden="true"></i>
+      <b id="powerTitle">RawFrame is off</b>
+      <span id="powerSub">click to switch on</span>
+    </button>
+
+    <!-- one mode out of four; the three options under it are the desktop app's and stay in sync with it -->
+    <section class="card grid" id="renderOptions" data-render="false">
+      <div class="cell wide">
+        <span class="cap" id="modeCap">Mode</span>
+        <div class="seg" id="optMode" role="radiogroup" aria-label="Mode"></div>
+      </div>
+      <div class="cell" data-render>
+        <span class="cap">RIFE model</span>
+        <div class="seg" id="optModel" role="radiogroup" aria-label="RIFE model"></div>
+      </div>
+      <div class="cell" data-render>
+        <span class="cap" id="encoderCap">Encoder</span>
+        <div class="seg" id="optEncoder" role="radiogroup" aria-label="Encoder"></div>
+      </div>
+      <div class="cell wide" data-render>
+        <label class="cap" for="optCq" id="cqCap">Quality  ·  CQ 19  (lower = better)</label>
+        <input id="optCq" type="range" min="14" max="28" step="1" value="19">
+      </div>
+      <div class="cell wide" data-render>
+        <span class="cap" id="coreMediaCap">Apple handler names</span>
+        <div class="seg" id="optCoreMedia" role="radiogroup" aria-label="Apple handler names"></div>
+      </div>
+    </section>
+
+    <section class="card grid">
+      <div class="cell">
+        <span class="cap">If the app is off</span>
+        <div class="seg" id="optFallback" role="radiogroup" aria-label="If the app is off"></div>
+      </div>
+      <div class="cell">
+        <span class="cap">Badge on the upload page</span>
+        <div class="seg" id="optBadge" role="radiogroup" aria-label="Badge on the upload page"></div>
+      </div>
+      <div class="cell wide check">
+        <span class="cap">Injection check</span>
+        <span class="check-state mono" id="injectState" aria-live="polite">…</span>
+        <button id="injectRun" type="button">RUN CHECK NOW</button>
+      </div>
+    </section>
+
+    <p class="note" id="modeNote" hidden></p>
+
+    <div class="jobs">
+      <article class="job" id="jobTab" data-tone="idle">
+        <div class="job-top"><b>This tab</b><button class="job-stop" id="tabAction" type="button" hidden>Reload</button><span class="state mono" id="tabState">Checking</span></div>
+        <div class="bar"><i></i></div>
+        <p class="detail" id="tabDetail">Checking this tab…</p>
+      </article>
+      <article class="job" id="jobApp" data-tone="idle">
+        <div class="job-top"><b>Desktop app</b><span class="state mono" id="appState">Checking</span></div>
+        <div class="bar"><i></i></div>
+        <p class="detail" id="appDetail">Looking for the RawFrame app…</p>
+      </article>
+    </div>
+
+    <footer class="foot main">
+      <button id="goUpload" class="primary" type="button">Upload an enhanced clip</button>
+      <button id="openUpload" type="button">Open another upload tab</button>
+    </footer>
+    <nav class="more" aria-label="More tools">
+      <span class="cap">More</span>
+      <button id="goDownload" type="button">Download a video</button>
+      <button id="goStats" type="button">Account stats</button>
+    </nav>
+    <p class="note">Runs only on the TikTok Studio upload page, and only on this PC. 120 / 60 FPS renders need the RawFrame app open; Patch and Direct work without it.</p>
+  </main>
+
+  <!-- ───────────── upload ───────────── -->
+  <main id="view-upload" class="view" hidden>
+    <div class="sub-head"><button class="back" type="button" data-back>Back</button><b>Upload an enhanced clip</b>
+      <button class="back push" type="button" id="upFolder">Open folder</button></div>
+    <p id="upMsg" class="msg" aria-live="polite"></p>
+    <ol id="upList" class="list clips"></ol>
+    <p class="note">Clips enhanced in the RawFrame app, newest first<span id="upPath"></span>. Click one and it goes into TikTok's upload field.</p>
+  </main>
+
+  <!-- ───────────── download ───────────── -->
+  <main id="view-download" class="view" hidden>
+    <div class="sub-head"><button class="back" type="button" data-back>Back</button><b>Download a video</b></div>
+    <form id="dlForm" class="row">
+      <input id="dlUrl" type="url" placeholder="Paste a TikTok video link" autocomplete="off" spellcheck="false" required>
+      <button class="primary" type="submit" id="dlGo">Find</button>
+    </form>
+    <p id="dlMsg" class="msg" aria-live="polite"></p>
+    <article id="dlCard" class="card clip" hidden>
+      <div id="dlCover" class="cover"></div>
+      <div class="clip-body">
+        <b id="dlAuthor"></b>
+        <p id="dlTitle"></p>
+        <span class="mono meta"><span id="dlViews">0</span> views  ·  <span id="dlLikes">0</span> likes</span>
+      </div>
+      <div class="foot clip-actions">
+        <button id="dlVideo" type="button">Video</button>
+        <button id="dlHd" type="button">Original HD</button>
+        <button id="dlAudio" type="button">Audio</button>
+      </div>
+    </article>
+    <p class="note">Files are saved to Downloads\RawFrame.</p>
+  </main>
+
+  <!-- ───────────── stats ───────────── -->
+  <main id="view-stats" class="view" hidden>
+    <div class="sub-head"><button class="back" type="button" data-back>Back</button><b>Account stats</b></div>
+    <form id="stForm" class="row">
+      <input id="stUser" type="text" placeholder="@username" autocomplete="off" spellcheck="false" required>
+      <button type="button" id="stMe">Use my TikTok account</button>
+      <button class="primary" type="submit" id="stGo">Analyze</button>
+    </form>
+    <p id="stMsg" class="msg" aria-live="polite"></p>
+    <article id="stBest" class="job" data-tone="ok" hidden>
+      <div class="job-top"><b>Best hour to post</b><span class="state mono" id="stBestTime">—</span></div>
+      <div class="bar"><i></i></div>
+      <p class="detail" id="stBestNote"></p>
+    </article>
+    <ol id="stList" class="list"></ol>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

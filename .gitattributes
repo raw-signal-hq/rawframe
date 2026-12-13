@@ -1,0 +1,2 @@
+# Files are stored byte for byte: the tree mixes CRLF and LF on purpose, git must not convert either.
+* -text
