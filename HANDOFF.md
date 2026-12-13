@@ -674,3 +674,28 @@ Account stats views. App restarted from `app/` (pid 2784), answers on 127.0.0.1:
 
 **Exact next step**: user reloads the extension at `chrome://extensions` and looks at both; fix
 anything they point out. To go back to Cadence, copy the four files from `tests/tmp/bak-console/`.
+
+## Phase 1: git baseline, audit, plan (2026-12-13, written 20:13)
+
+No code in `app/` or `extension/` changed.
+
+- Git: repo initialised here (branch `master`, local only, nothing pushed). `.gitignore` leaves out
+  `node_modules/`, `tests/tmp/`, `__pycache__/`, `*.log`, `app/settings.json`, temp outputs.
+  `.gitattributes` is `* -text`, so the mixed CRLF / LF files are stored byte for byte.
+  Baseline commit `7d99b7a` "chore: baseline Console UI with all 4 suites passing".
+  `tests/tmp/bak-console/` is still on disk (untracked).
+- Audit and plan: `ARCHITECTURE_PLAN.md` (findings F1 to F8, Phase 2 steps 2.1 to 2.7, Phase 3 steps
+  3.1 to 3.6, each with files and checks).
+- Found by reading, not reproduced: the popup's "Apple handler names" switch never reaches a render
+  (`content.js` `DEFAULTS` has no `gpuCoreMedia`; `RawFrame.pyw` `App.submit` passes none). Plan F1.
+- Popup views in real Chrome at 580 x 600 with made-up lookup data (`tests/tmp/views_shot.mjs`,
+  screenshots `tests/tmp/popup-download-*.png`, `popup-stats-*.png`): Download fits in all five
+  states; Account stats fits when empty, on an error and with 3 videos; with 10 videos it is 904 px
+  high and scrolls. Cover thumbnails were not exercised.
+
+Passed after the plan was written: `node tests/method.test.mjs` 101/0, `node tests/background.test.mjs`
+28/0, `RAWFRAME_PORT=8795 python tests/app_test.py` 47/0, `node tests/e2e.mjs` 98/0. App restarted
+from `app/`, answers on 127.0.0.1:8798.
+
+**Exact next step**: user answers the three questions at the end of `ARCHITECTURE_PLAN.md`, then
+Phase 2 starts at step 2.1 (contract module), one step per commit.

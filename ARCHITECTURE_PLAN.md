@@ -1,0 +1,134 @@
+# RawFrame architecture plan
+
+Written 2026-12-13 against baseline commit `7d99b7a` (RawFrame 2.4.1, Console UI, suites 101 / 28 / 47 / 98).
+Phase 1 (this document) changed no code in `app/` or `extension/`. Phases 2 and 3 are proposals.
+
+## 0. What must not change
+
+- The engine listens on `127.0.0.1:8798` only. `RAWFRAME_PORT` is for tests.
+- Callers: Host allow-list, Origin allow-list (`https://www.tiktok.com`, `chrome-extension://`), folder
+  routes and `POST /options` for the extension or a local program only, `/show` never for a browser.
+- The extension acts on the two upload paths only. The bridge frame serves one key, once, for 30 s.
+- The patch is four bytes: matrix element b of the first video track's `tkhd` becomes `0x00000001`.
+  A file is never patched twice and never loaded whole.
+- A render is a job the app owns (it survives a closed tab), one at a time. The kept file is checked
+  after the patch (`verify_final`); a file that fails is deleted.
+- No telemetry. Outside lookups (tikwm, the stats service) happen only when the user asks in the popup.
+- Version stays `2.4.1` in `extension/manifest.json` and `app/service.py` until a release is decided.
+- The four suites keep their counts. New checks go into new test files.
+
+## 1. Audit findings
+
+Line numbers are from the baseline commit.
+
+### F1. Bug: "Apple handler names" never reaches a render (found by reading, not reproduced yet)
+- `extension/content.js:20-30` `DEFAULTS` has no `gpuCoreMedia`. All three ways settings arrive filter by
+  `DEFAULTS` (`:1558` load, `:1567` change listener, `:714` sync), so `settings.gpuCoreMedia` is always
+  undefined and `renderParams` (`:704`) always sends `coremedia=0`.
+- `app/service.py:1349` takes the request's value over the shared option, so that `0` wins.
+- `app/RawFrame.pyw:545` `App.submit` passes no `coremedia`, so the window's own renders use 0 too.
+- Result: the popup switch changes `settings.json` and nothing else. No suite mentions `coremedia`
+  except one equality check in `tests/app_test.py`. HANDOFF (2.3.1 section) says it should work.
+
+### F2. The same contract is written down many times
+| Fact | Copies |
+|---|---|
+| `127.0.0.1:8798` | `service.py:66-67`, `background.js:224`, `bridge.js:21`, `content.js:19`, `popup.js:9` (+2 texts), `manifest.json` |
+| Upload-page test (3 spellings) | `manifest.json` x2, `background.js:136`, `popup.js:13-14`, `content.js:32`, `hooks.js:20` |
+| Settings defaults | `content.js:20`, `popup.js:16`, `background.js:225` (they differ: the cause of F1); engine defaults twice, `service.py:527` and `:558` |
+| Encoders | `service.py:80`, `RawFrame.pyw:33`, `bridge.js:28`, `content.js:701`, `popup.js:30,55` |
+| CQ 14 / 28 / 19 | `service.py:78-79`, `content.js:26,703`, `popup.js:56`, `popup.html:42`, `background.js:225` |
+| Job id pattern | `service.py:1382,1471,1487` allow `_`; `bridge.js:26`, `content.js:728` do not |
+| Bridge key pattern | `background.js:288`, `bridge.js:24` |
+| Error codes, stage names | raised in `service.py`; texts in `content.js:659-678`, `RawFrame.pyw` `STAGES` |
+| MP4 box walk | `mp4.js` and four top-level loops in `service.py` (`:820`, `:847`, `:941`, `:991`) |
+| Message types `rf:*` | string literals in `background.js`, `content.js`, `popup.js` |
+
+### F3. Coupling
+- `app/service.py` (1640 lines): probing, render chain, MP4 patching, jobs, options, HTTP and server in one module.
+- `app/RawFrame.pyw` reads engine internals directly: `JOBS`, `JOBS_LOCK`, `TASK_QUEUE.unfinished_tasks`,
+  `SHOW`, `STOP`, `HAS_WINDOW`, `Job` fields.
+- `extension/content.js` (1577 lines): one closure holding settings, overlay, badge, app link, job
+  follow-up, file interception, SDK block and audience lock. `popup.js` (698 lines): four views.
+
+### F4. Service worker
+- a. `profileStats` waits up to 70 s on one fetch (`background.js:37`). Chrome's documented rule is that
+  a worker whose fetch takes over 30 s to answer may be stopped; the popup would get no reply. To confirm.
+- b. `tabs.onUpdated` (`:201-216`) is async with no catch: a storage or tabs failure is an unhandled rejection.
+- c. `syncOptions` (`:249`) is not serialized. The popup asks every 2.5 s, `storage.onChanged` asks, and
+  content.js asks; a push and a pull can interleave. `answer.current` (`:270`) is used unchecked.
+- d. A `bridge:<key>` entry is removed only when claimed. An unclaimed key stays in `storage.session`.
+- e. `HANDLERS` (`:297`) does not say who may send what. `rf:download` (any https URL), `rf:ensure` and
+  the lookups are accepted from a content script as well as the popup. Page script cannot send them.
+- f. `hdVideo` has no overall deadline (worst case about 10 x 21 s).
+
+### F5. Popup
+- The 2.5 s poll starts `checkEngine` and `checkTab` again even when the last ones have not finished.
+- Account stats with 10 rows is 904 px high (section 2). Its message counts all videos ("12 recent")
+  while the list shows 10.
+
+### F6. Errors, timeouts, abort
+- `probe()` runs ffprobe with no timeout (`service.py:301`) while holding the one render slot.
+- `run_stage` (`:458`) only detects a stall when it knows the frame total.
+- `patch_tkhd` (`:814`) lets `struct.error` out on a cut-off header, so the job says "Unexpected error"
+  instead of `INVALID_VIDEO`. Python has no moov size cap; `mp4.js` caps at 512 MB.
+- No free-space check before frames are extracted or an upload is accepted.
+- `bridge.js:77,85,91`: the three long fetches have no abort; they run on after the tab gives up.
+
+### F7. Temp files and logs
+- A finished job's kept upload is purged only when the next job is created (`new_job`, `:217`).
+- A killed app leaves ffmpeg / rife running and their folders in `%TEMP%` until the next start.
+- `sweep_stale_temp` (`:1571`) goes by folder age (30 min). A longer render in another engine (a test
+  port) can lose its work folder: the top folder's time does not move while frames are written below it.
+- `settings.json` is written in place (`:585`), not replaced atomically.
+- `rawframe.log` has no size limit (1.2 MB today).
+
+### F8. Port binding
+- `port_owner()` (`:1535`) calls any server whose `/status` has a `busy` key "self". It should require
+  `app == "RawFrame"`.
+- `allow_reuse_address = False` covers the check-then-bind gap. On Windows another program can still
+  bind the same port with `SO_REUSEADDR` unless the listener sets `SO_EXCLUSIVEADDRUSE`. To confirm.
+- A non-default `RAWFRAME_PORT` moves the engine silently; the extension stays on 8798.
+
+## 2. Popup view check (real Chrome, 580 x 600, made-up lookup data)
+
+Script: `tests/tmp/views_shot.mjs`. Screenshots: `tests/tmp/popup-download-*.png`, `popup-stats-*.png`.
+
+| View and state | Size | Result |
+|---|---|---|
+| Download: empty, bad link, not found, found, download started | 580 x 600 | fits, nothing cut |
+| Account stats: empty, unreadable account, 3 videos | 580 x 600 | fits, nothing cut |
+| Account stats: 10 videos | 580 x 904 | **scrolls** (304 px over) |
+
+Not exercised: cover thumbnails (the stand-in covers were not shown), and real answers from the two services.
+
+## 3. Phase 2: structure and strict contracts
+
+One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus the new suites.
+
+| Step | Files | Change | Check |
+|---|---|---|---|
+| 2.1 Contract module | new `extension/contract.js` (same wrapper as `mp4.js`); `manifest.json` (first in both `js` lists), `background.js` (`importScripts`), `popup.html`, `bridge.html`; `service.py` gains `contract()` | One definition of: app origin, upload patterns, complete settings defaults, encoders, CQ range, id / key / model / name patterns, message types, error codes, stages. The five scripts use it; no literal copies left. | new `tests/contract.test.mjs`: contract.js equals `manifest.json`, `popup.html`, and `python -c` output of `service.contract()`; grep finds one `8798` per side |
+| 2.2 Fix F1 | `content.js`, `RawFrame.pyw:545` | Test first, then: content.js takes the complete defaults; the window passes the shared `coremedia`. The one intended behaviour change. | new `tests/options.test.mjs` fails before, passes after; `python tests/coremedia_ab.py` |
+| 2.3 Pure parts out of `service.py` | new `app/mp4patch.py`, `app/media.py`; `service.py` imports the names back | Box code and probing move unchanged; one top-level box iterator replaces the four loops. State (`JOBS`, `OPTIONS`, `STOP`) and HTTP stay. | `app_test.py` 47; outputs byte-identical to baseline on `tests/tmp/source30.mp4` (sha256) |
+| 2.4 Engine API for the window | `service.py`, `RawFrame.pyw` | `service.snapshot()` and `service.pending()`; the window stops touching `JOBS`, `JOBS_LOCK`, `TASK_QUEUE`. | `app_test.py` 47; grep shows no `service.JOBS` in `RawFrame.pyw` |
+| 2.5 Service worker rules | `background.js` | Message table with an allowed sender per type; one catch wrapper for listeners; one `syncOptions` in flight; `/options` answers shape-checked; stale `bridge:*` keys swept; stats lookup under 30 s or moved to the popup; deadline in `hdVideo`. | `background.test.mjs` 28; new `tests/worker.test.mjs` (sender rules, overlap, sweep) |
+| 2.6 Popup | `popup.js`, `popup.css` | Poll skips while a check is running; stats list in a scrolling well so the page stays within 600 px; message says how many are shown. | new `tests/popup_views.mjs` (from `views_shot.mjs`): every state at most 580 x 600 |
+| 2.7 Split the big scripts (last, optional) | `extension/content/*.js`, `extension/popup/*.js`, `manifest.json`, `background.js` `ensureInjected` | Same code in files by concern, loaded in order, no bundler. | e2e 98; contract test: manifest list equals `ensureInjected` list |
+
+## 4. Phase 3: method hardening (the invariants of section 0 stay)
+
+| Step | Files | Change | Check |
+|---|---|---|---|
+| 3.1 Prove the patch is four bytes | `mp4.js`, `content.js`, `app/mp4patch.py`, `service.py` `run_job` | After patching: same size, the four bytes read back as 1, every other byte equal to the source (stream compare in Patch mode, where the source is at hand). A file that fails is not delivered. | new `tests/patch_proof.test.mjs` and `tests/patch_proof.py` |
+| 3.2 One parser behaviour, hostile inputs | `mp4.js`, `app/mp4patch.py` | Shared fixtures (cut-off header, 64-bit size, size 0, moov after mdat, tkhd v1, no video track, short hdlr, oversized moov) through both; same offset or same refusal. Python gets the 512 MB cap and answers `INVALID_VIDEO`. | new `tests/mp4_parity.mjs` drives both |
+| 3.3 Stronger check in Patch mode | `service.py` `run_job`, `verify_final` | Probe the source first and pass it as `expect` (rate, frames, codec), as renders already do. | `app_test.py` 47 plus a new case |
+| 3.4 Timeouts and abort | `service.py`, `bridge.js` | ffprobe timeout; wall-clock stall guard when the total is unknown; a Windows job object so ffmpeg / rife end with the app; abort for the bridge's long fetches when its port closes. | new `tests/abort_test.py` (kill the engine mid-render: no child left) |
+| 3.5 Temp, disk, logs | `service.py` | Owner file (pid, port) in each `rawframe_*` folder; sweep by dead pid, never a live one; timed purge of finished sources; free-space check before extract and upload (`NO_SPACE`, added to the contract); atomic `settings.json`; rotating log. | new `tests/temp_test.py` |
+| 3.6 Port | `service.py` | `port_owner` requires `app == "RawFrame"`; exclusive bind; log a warning when the port is not 8798. | new case: a stand-in server with a `busy` key is "other" |
+
+## 5. Open questions for the user
+
+- F1: confirm the option should work as HANDOFF describes (the fix changes what a render does when it is on).
+- 2.7: is the file split wanted, or is the contract module enough?
+- Account stats: scrolling list, or fewer rows?
