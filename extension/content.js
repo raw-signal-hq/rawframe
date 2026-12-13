@@ -20,9 +20,10 @@
   const MSG = C.MESSAGES;
   const ENHANCER = C.APP;
   // The settings this script reads out of chrome.storage, with their values before the user
-  // changes them. (gpuCoreMedia is not among them: ARCHITECTURE_PLAN.md F1, step 2.2.)
+  // changes them. Every option a render is asked for with (renderParams) has to be among them:
+  // one that is missing here never arrives, whatever the popup shows.
   const DEFAULTS = Object.fromEntries(
-    ["enabled", "mode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuFallback", "badge", "badgeMin"].map((key) => [key, C.SETTINGS[key]])
+    ["enabled", "mode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuFallback", "badge", "badgeMin"].map((key) => [key, C.SETTINGS[key]])
   );
   // The only page RawFrame acts on (hooks.js carries the same test).
   const UPLOAD_PATH = C.UPLOAD_PATH;

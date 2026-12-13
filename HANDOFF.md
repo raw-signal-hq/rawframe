@@ -725,3 +725,28 @@ Not done: F1 (the "Apple handler names" switch) is still broken on purpose; it i
 changes what a render does, so it waits for the user's yes.
 
 **Exact next step**: user says whether to fix F1 (step 2.2, test first). Then 2.3.
+
+## Phase 2 step 2.2: "Apple handler names" reaches the render (2026-12-13, written 20:36)
+
+Branch `phase2-contracts`. The user said yes to the fix.
+
+- Bug (plan F1): the popup switch changed the shared option, but no render used it. The content
+  script never read `gpuCoreMedia` and always sent `coremedia=0`; the app window passed none.
+- Files changed: `extension/content.js` (one key added to the settings it reads),
+  `app/RawFrame.pyw` (`App.submit` passes the shared `coremedia`).
+- New suites, written first and seen failing on the bug:
+  `node tests/options.test.mjs` (real Chrome, real popup and upload stand-in page, a stand-in app
+  on 127.0.0.1:8798 that records requests; the app must be closed, as for e2e) 12 checks;
+  `python tests/options_test.py` (real window code, real Patch jobs, no port, no GPU) 13 checks.
+
+Passed after the fix: method 101/0, background 28/0, app_test 47/0, e2e 98/0, contract 37/0,
+options.test.mjs 12/0, options_test.py 13/0. By hand against a test engine on 8795: `coremedia=1`
+renamed both handlers, `coremedia=0` left them. Not run: `tests/coremedia_ab.py`; no 60 / 120 fps
+render with the rename on.
+
+The user's own setting is ON (`app/settings.json` coremedia 1). So from this step on their renders
+get Apple's handler names: jobs from the app window at once, jobs from the extension once it is
+reloaded. To keep the old output, switch "Apple handler names" off in the popup. App restarted from `app/`, answers on 127.0.0.1:8798. The extension has
+to be reloaded at `chrome://extensions`.
+
+**Exact next step**: step 2.3 (move the MP4 and probing code out of `service.py`, one box walker).

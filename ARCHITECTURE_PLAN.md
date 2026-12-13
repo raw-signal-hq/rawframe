@@ -141,6 +141,19 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
     (`lockOf` follows a script to the contract when the test is no longer typed out in it).
   - New suite: `node tests/contract.test.mjs`, 37 checks. Six planted faults (old scripts, changed
     port, misspelt message, undeclared error code, removed encoder, loosened hooks test) were each caught.
+- **2.2 done.** F1 reproduced first, then fixed.
+  - Before the fix: `node tests/options.test.mjs` 9 passed, 3 failed (switch on in the popup, on after
+    a page load, on in the app: the extension still asked for `coremedia=0`); `python
+    tests/options_test.py` 10 passed, 3 failed (the window's job carried 0, the file kept ffmpeg's names).
+  - Fix: `content.js` reads `gpuCoreMedia` like its other settings; `RawFrame.pyw` `App.submit` passes
+    the shared `coremedia`.
+  - After: 12/0 and 13/0. Also sent by hand to a test engine on port 8795: `coremedia=1` gave
+    `Core Media Video` / `Core Media Audio` and result 2; `coremedia=0` left `VideoHandler` /
+    `SoundHandler`; both files carry the patch.
+  - Not run: `tests/coremedia_ab.py` (it needs a real clip of the user's and renders into the real
+    Videos folder). A 60 / 120 fps render with the rename on was not done through the real engine;
+    the rename itself runs after the render on the finished file, the same code as in Patch.
+  - The first question below is answered (yes).
 
 ## 6. Open questions for the user
 

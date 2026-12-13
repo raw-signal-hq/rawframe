@@ -542,8 +542,10 @@ class App:
 
     def submit(self, src):
         """Queue one file from this PC on the same render worker the extension's videos use."""
+        # the handler-names choice has no control in this window: it is taken as the popup left it
         service.submit(src, src.name, {"fps": self.fps.get(), "model": self.model.get(),
-                                       "encoder": self.encoder.get(), "cq": self.cq.get()})
+                                       "encoder": self.encoder.get(), "cq": self.cq.get(),
+                                       "coremedia": service.current_options()[0].get("coremedia", 0)})
 
     def cancel(self, job):
         """Stop one video: a waiting one is dropped, a rendering one has its current step killed."""
