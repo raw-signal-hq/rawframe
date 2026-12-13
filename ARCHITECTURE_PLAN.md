@@ -242,6 +242,26 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
   - Suites: method 101/0, background 28/0, contract 37/0, worker 42/0, popup_views 22/0,
     patch_proof.test.mjs 25/0, patch_proof.py 27/0, app_test 47/0, options_test.py 13/0,
     engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0.
+- **3.2 done.** One parser behaviour for `mp4.js` and `mp4patch.py`.
+  - New suite, written first: `node tests/mp4_parity.mjs`, 37 checks. 33 files made box by box
+    (12 that can be patched, 21 broken or hostile) plus a moov of 513 MB go through both sides; each
+    must patch the same four bytes (same sha256) or both refuse, and nothing may throw.
+  - What it found (10 checks failed on the old code): the app raised on a cut-off 64-bit size (job
+    ended `ENHANCE_FAILED`); the app patched where the extension refused for a cut-off moov, a
+    top-level type that is not text, more than 100 000 boxes before moov, and a moov over 512 MB
+    (read whole: 2 GB peak, then rewritten by the rename); a short `hdlr` made the app read the next
+    box's bytes as the handler; an empty `tkhd` at the very end raised on both sides; an empty `stts`
+    at the very end raised in the extension's `inspect`.
+  - Fix, app: `_read_moov()` finds moov by the extension's rules (printable types, at most 100 000
+    boxes, whole inside the file, at most 512 MB) and is used by every function that needs it;
+    `_top_boxes` treats a cut-off header as a bad box; `hdlr` and `tkhd` lengths are checked before
+    they are read. A Patch job on any of the refused files ends as `INVALID_VIDEO`.
+  - Fix, extension: `tkhd` and `stts` lengths are checked before they are read.
+  - Sound files: old code against new on the 21 real clips in `tests/tmp`, 0 different (the only
+    difference in that script's 36 files is the cut-off 64-bit one, which no longer raises).
+  - Suites: method 101/0, background 28/0, contract 37/0, worker 42/0, popup_views 22/0,
+    patch_proof.test.mjs 25/0, mp4_parity 37/0, patch_proof.py 27/0, app_test 47/0,
+    options_test.py 13/0, engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0.
 
 ## 6. Open questions for the user
 

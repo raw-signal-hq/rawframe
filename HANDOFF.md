@@ -868,3 +868,28 @@ App restarted from `app/`, answers on 127.0.0.1:8798. The extension changed: rel
 
 **Exact next step**: step 3.2 (one parser behaviour for `mp4.js` and `mp4patch.py` on hostile
 inputs; Python gets the 512 MB moov cap), when the user says to continue.
+
+## Phase 3 step 3.2: one parser behaviour on hostile files (2026-12-13, written 22:07)
+
+Branch `phase2-contracts`.
+
+- Files changed: `app/mp4patch.py` (`_read_moov()` with the extension's rules, used by
+  `patch_tkhd`, `tkhd_value`, `patch_position`, `patch_coremedia`, `coremedia_names`; cut-off
+  headers are a bad box; `hdlr` / `tkhd` length checks; `MAX_MOOV`, `MAX_TOP_BOXES`),
+  `extension/mp4.js` (`tkhd` and `stts` length checks).
+- New file: `tests/mp4_parity.mjs` (37 checks; makes its files in `tests/tmp/parity`, 513 MB for
+  a moment, and removes them; needs python on the PATH). Written first: 10 checks failed on the old code.
+- One-off, not tracked: `tests/tmp/apply_parity_3_2.py`.
+- Behaviour change, broken files only: the app now refuses what the extension refuses (see the
+  plan, 3.2). On sound files nothing changed: old vs new on the 21 real clips, 0 different.
+
+Passed: mp4_parity 37/0, method 101/0, background 28/0, contract 37/0, worker 42/0,
+popup_views 22/0, patch_proof.test.mjs 25/0, patch_proof.py 27/0, app_test 47/0,
+options_test.py 13/0, engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0. Failed: nothing.
+Not run: `background.test.mjs --live`, `tests/coremedia_ab.py`, `tests/quality_test.py`.
+
+App restarted from `app/`, answers on 127.0.0.1:8798. The extension changed: reload it at
+`chrome://extensions`.
+
+**Exact next step**: step 3.3 (Patch mode: probe the source first and hold the kept file to the
+same rate, frame count and codec, as renders already are), when the user says to continue.

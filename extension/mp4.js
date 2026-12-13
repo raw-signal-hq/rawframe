@@ -76,6 +76,7 @@
 
       const tkhd = child(view, trak, "tkhd");
       if (!tkhd) return { status: "no-video-track" };
+      if (tkhd.size < tkhd.header + 4) return { status: "unsupported-tkhd" }; // no room even for version and flags
       const version = view.getUint8(tkhd.start + tkhd.header);
       // body: version/flags(4) + times/id/reserved/duration (20 for v0, 32 for v1)
       //       + reserved(8) + layer(2) + group(2) + volume(2) + reserved(2) -> matrix[0]
@@ -215,7 +216,7 @@
       seen = true;
 
       const tkhd = child(view, trak, "tkhd");
-      if (!tkhd) continue;
+      if (!tkhd || tkhd.size < tkhd.header + 4) continue;
       const version = view.getUint8(tkhd.start + tkhd.header);
       const matrix = tkhd.start + tkhd.header + 4 + (version === 1 ? 32 : 20) + 16;
       if (version > 1 || matrix + 44 > tkhd.end) continue;
@@ -233,7 +234,7 @@
       const minf = child(view, mdia, "minf");
       const stbl = minf && child(view, minf, "stbl");
       const stts = stbl && child(view, stbl, "stts");
-      if (stts && timescale) {
+      if (stts && stts.size >= stts.header + 8 && timescale) {
         const body = stts.start + stts.header;
         const entries = Math.min(view.getUint32(body + 4), Math.floor((stts.end - body - 8) / 8));
         let frames = 0;

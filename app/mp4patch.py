@@ -1,9 +1,10 @@
 """RawFrame engine - the MP4 box code: the track-header patch and the CoreMedia handler names.
 
 Moved here from service.py; service.py imports the names back, so service.patch_tkhd and the rest
-work as before. The walk over a file's top-level boxes, which each of the four file functions
-used to spell out for itself, is written once (_top_boxes); what each of them does with a box,
-and with a file that is cut off or broken, is unchanged.
+work as before. The walk over a file's top-level boxes is written once (_top_boxes), and so is
+finding the moov box (_read_moov), by the same rules as mp4.js in the extension: the two are
+given the same sound and broken files by tests/mp4_parity.mjs and must patch the same four bytes
+or both refuse. A file that is cut off or broken is refused, never an exception.
 """
 import logging
 import os
@@ -12,6 +13,8 @@ from pathlib import Path
 
 log = logging.getLogger("rawframe")
 CHUNK = 1024 * 1024
+MAX_MOOV = 512 * 1024 * 1024  # a larger moov is not read into memory (MAX_MOOV_BYTES in mp4.js)
+MAX_TOP_BOXES = 100000  # top-level boxes looked at before giving up on finding moov (as in mp4.js)
 
 
 class _BadBox(Exception):
@@ -21,20 +24,46 @@ class _BadBox(Exception):
 def _top_boxes(f, total):
     """The top-level boxes of an open file of `total` bytes, in order, as (type, start, header
     size, size). After each one the file stands right behind the box's header. Raises _BadBox at a
-    box that cannot be right; a header cut off by the end of the file raises struct.error."""
+    box that cannot be right, and at a header cut off by the end of the file."""
     pos = 0
     while pos + 8 <= total:
         f.seek(pos)
-        size, kind = struct.unpack(">I4s", f.read(8))
+        first = f.read(8)
+        if len(first) < 8:
+            raise _BadBox
+        size, kind = struct.unpack(">I4s", first)
         header = 8
         if size == 1:
-            size, header = struct.unpack(">Q", f.read(8))[0], 16
+            more = f.read(8)
+            if len(more) < 8:
+                raise _BadBox
+            size, header = struct.unpack(">Q", more)[0], 16
         elif size == 0:
             size = total - pos
         if size < header:
             raise _BadBox
         yield kind, pos, header, size
         pos += size
+
+
+def _read_moov(f, total):
+    """(start, header size, body) of the file's moov box, or None when there is none to use.
+
+    The rules are mp4.js's findMoov: every box up to moov must have a size that can be right and
+    a type of four printable characters; moov must be among the first MAX_TOP_BOXES boxes, lie
+    whole inside the file, and be no larger than MAX_MOOV. Only then is it read."""
+    try:
+        for index, (kind, pos, header, size) in enumerate(_top_boxes(f, total)):
+            if index >= MAX_TOP_BOXES or not all(0x20 <= char <= 0x7E for char in kind):
+                return None
+            if kind == b"moov":
+                if size > MAX_MOOV or pos + size > total:
+                    return None
+                body = f.read(size - header)
+                return (pos, header, body) if len(body) == size - header else None
+    except (_BadBox, struct.error):
+        pass
+    return None
 
 
 def _boxes(buf, start, end):
@@ -71,12 +100,15 @@ def tkhd_patch_offset(moov):
             continue
         mdia = _child(moov, trak, b"mdia")
         hdlr = mdia and _child(moov, mdia, b"hdlr")
-        if not hdlr or moov[hdlr[1] + hdlr[2] + 8:hdlr[1] + hdlr[2] + 12] != b"vide":
+        # a hdlr too short to hold a handler type is no handler (the bytes behind it are another box's)
+        if not hdlr or hdlr[1] + hdlr[2] + 12 > hdlr[3] or moov[hdlr[1] + hdlr[2] + 8:hdlr[1] + hdlr[2] + 12] != b"vide":
             continue
         tkhd = _child(moov, trak, b"tkhd")
         if not tkhd:
             return None
         body = tkhd[1] + tkhd[2]
+        if body + 4 > tkhd[3]:  # no room even for version and flags
+            return None
         version = moov[body]
         target = body + 4 + (32 if version == 1 else 20) + 16 + 4
         if version > 1 or target + 4 > tkhd[3]:
@@ -92,18 +124,13 @@ def patch_tkhd(path):
     moov box is read into memory.
     """
     with open(path, "r+b") as f:
-        try:
-            for kind, pos, header, size in _top_boxes(f, os.fstat(f.fileno()).st_size):
-                if kind == b"moov":
-                    target = tkhd_patch_offset(f.read(size - header))
-                    if target is None:
-                        return False
-                    f.seek(pos + header + target)
-                    f.write(struct.pack(">I", 1))
-                    return True
-        except _BadBox:
-            pass
-        return False
+        moov = _read_moov(f, os.fstat(f.fileno()).st_size)
+        target = tkhd_patch_offset(moov[2]) if moov else None
+        if target is None:
+            return False
+        f.seek(moov[0] + moov[1] + target)
+        f.write(struct.pack(">I", 1))
+        return True
 
 
 def tkhd_value(path):
@@ -111,14 +138,11 @@ def tkhd_value(path):
     in, another number before it, None when the file has no such header. Reads only."""
     try:
         with open(path, "rb") as f:
-            for kind, _pos, header, size in _top_boxes(f, os.fstat(f.fileno()).st_size):
-                if kind == b"moov":
-                    moov = f.read(size - header)
-                    target = tkhd_patch_offset(moov)
-                    return None if target is None else struct.unpack_from(">I", moov, target)[0]
-    except (OSError, struct.error, _BadBox):
-        pass
-    return None
+            moov = _read_moov(f, os.fstat(f.fileno()).st_size)
+        target = tkhd_patch_offset(moov[2]) if moov else None
+        return None if target is None else struct.unpack_from(">I", moov[2], target)[0]
+    except (OSError, struct.error):
+        return None
 
 
 def patch_position(path):
@@ -126,13 +150,11 @@ def patch_position(path):
     tkhd), or None when the file has no such header. Reads only."""
     try:
         with open(path, "rb") as f:
-            for kind, pos, header, size in _top_boxes(f, os.fstat(f.fileno()).st_size):
-                if kind == b"moov":
-                    target = tkhd_patch_offset(f.read(size - header))
-                    return None if target is None else pos + header + target
-    except (OSError, struct.error, _BadBox):
-        pass
-    return None
+            moov = _read_moov(f, os.fstat(f.fileno()).st_size)
+        target = tkhd_patch_offset(moov[2]) if moov else None
+        return None if target is None else moov[0] + moov[1] + target
+    except OSError:
+        return None
 
 
 def patch_fault(source, patched):
@@ -240,18 +262,17 @@ def patch_coremedia(path):
     moved by the same amount. Only moov is held in memory; the rest of the file is copied.
     """
     path = Path(path)
-    total, moov, data_at = path.stat().st_size, None, None
+    total, data_at = path.stat().st_size, None
     with open(path, "rb") as f:
-        try:
-            for kind, pos, header, size in _top_boxes(f, total):
-                if kind == b"moov" and moov is None:
-                    moov = (pos, header, f.read(size - header))
-                elif kind == b"mdat" and data_at is None:
+        moov = _read_moov(f, total)
+        if moov is None:
+            return 0
+        try:  # where the sample data starts; a broken box anywhere in the file leaves it unchanged
+            for kind, pos, _header, _size in _top_boxes(f, total):
+                if kind == b"mdat" and data_at is None:
                     data_at = pos
         except _BadBox:
             return 0
-    if moov is None:
-        return 0
     mpos, mheader, body = moov
     count = [0]
     new_body = _rebuild_coremedia(body, 0, len(body), count)
@@ -285,20 +306,18 @@ def coremedia_names(path):
     found = {}
     try:
         with open(path, "rb") as f:
-            for kind, _pos, header, size in _top_boxes(f, os.fstat(f.fileno()).st_size):
-                if kind == b"moov":
-                    body = f.read(size - header)
-                    for trak in _boxes(body, 0, len(body)):
-                        if trak[0] != b"trak":
-                            continue
-                        mdia = _child(body, trak, b"mdia")
-                        hdlr = mdia and _child(body, mdia, b"hdlr")
-                        if not hdlr or hdlr[1] + hdlr[2] + 12 > hdlr[3]:
-                            continue
-                        start = hdlr[1] + hdlr[2]
-                        handler = body[start + 8:start + 12]
-                        found[handler] = body[start + 24:hdlr[3]].rstrip(b"\x00").decode("latin1")
-                    break
-    except (OSError, struct.error, _BadBox):
+            moov = _read_moov(f, os.fstat(f.fileno()).st_size)
+        body = moov[2] if moov else b""
+        for trak in _boxes(body, 0, len(body)):
+            if trak[0] != b"trak":
+                continue
+            mdia = _child(body, trak, b"mdia")
+            hdlr = mdia and _child(body, mdia, b"hdlr")
+            if not hdlr or hdlr[1] + hdlr[2] + 12 > hdlr[3]:
+                continue
+            start = hdlr[1] + hdlr[2]
+            handler = body[start + 8:start + 12]
+            found[handler] = body[start + 24:hdlr[3]].rstrip(b"\x00").decode("latin1")
+    except (OSError, struct.error):
         pass
     return found
