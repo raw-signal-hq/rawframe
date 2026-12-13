@@ -207,9 +207,23 @@ One step is one commit. After each: the four suites at 101 / 28 / 47 / 98, plus 
   - Not checked in a real browser: the 30 s rule itself (F4a is Chrome's documented rule, not
     reproduced), and the popup opened from the toolbar (the browser suites open `popup.html` as a
     page; the rule reads only the sender's address, which is the same in both).
+- **2.6 done.** `extension/popup.js`, `popup.html`, `popup.css`; F5.
+  - Account stats: the user chose tabs at the bottom instead of a scrolling list. The ten videos are
+    shown five at a time, with a row of keys under the list ("Videos 1-5", "Videos 6-10"); five or
+    fewer videos need no tabs. Stats rows are 4 px lower and 2 px closer so a full tab fits inside
+    580 x 600 (the tabs end at 563 px; the view was 904 px high). The message now reads "10 of 12 recent videos ...
+    shown." when the list is cut.
+  - Poll: `single()` wraps `checkEngine` and `checkTab`; the 2.5 s poll skips a check that is still
+    out, and a call made meanwhile (a click) gets the one run that follows.
+  - New suite, written first: `node tests/popup_views.mjs`, 22 checks (real Chrome, no app, no
+    internet). On the old popup 9 failed: 3 checks ran at once behind a slow one; 10 videos = 904 px.
+  - Suites: method 101/0, background 28/0, contract 37/0, worker 42/0, popup_views 22/0,
+    app_test 47/0, options_test.py 13/0, engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0.
+  - Screenshots looked at: `tests/tmp/popup-stats-10-videos.png`, `...-tab2.png`. Not exercised:
+    cover thumbnails and real answers from the stats service.
 
 ## 6. Open questions for the user
 
 - F1: confirm the option should work as HANDOFF describes (the fix changes what a render does when it is on).
 - 2.7: is the file split wanted, or is the contract module enough?
-- Account stats: scrolling list, or fewer rows?
+- Account stats: answered (tabs at the bottom, done in 2.6).

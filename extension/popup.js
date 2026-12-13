@@ -261,8 +261,36 @@ async function jumpToUpload() {
   if (open.windowId !== undefined) chrome.windows.update(open.windowId, { focused: true });
 }
 
+/**
+ * One run of a check at a time. Asked again while it is running, the caller gets the one run that
+ * follows it (so a change made meanwhile is still looked at); busy() lets the poll skip its turn.
+ */
+function single(task) {
+  let running = null;
+  let next = null;
+  const run = () => {
+    if (!running) {
+      running = Promise.resolve()
+        .then(task)
+        .finally(() => {
+          running = null;
+        });
+      return running;
+    }
+    if (!next) {
+      next = running.then(() => {}, () => {}).then(() => {
+        next = null;
+        return run();
+      });
+    }
+    return next;
+  };
+  run.busy = () => Boolean(running);
+  return run;
+}
+
 /** Lock the popup off the upload page; on it, ask the tab to prove its injection right now. */
-async function checkTab() {
+const checkTab = single(async function readTab() {
   const active = await thisTab();
   // the address is readable on tiktok.com only, which is all that is needed here
   const url = (active && active.url) || "";
@@ -333,7 +361,7 @@ async function checkTab() {
     passed,
     "ok"
   );
-}
+});
 
 /* ---- desktop app ---------------------------------------------------------------- */
 
@@ -343,7 +371,7 @@ async function fetchJson(path) {
   return response.json();
 }
 
-async function checkEngine() {
+const checkEngine = single(async function readEngine() {
   try {
     const status = await fetchJson("/status");
     engine.online = Boolean(status && status.ok);
@@ -375,7 +403,7 @@ async function checkEngine() {
     engine.synced = Boolean(synced.ok);
   }
   render();
-}
+});
 
 /* ---- download view -------------------------------------------------------------- */
 
@@ -446,12 +474,44 @@ function bestHour(videos) {
   return best;
 }
 
+// Chrome gives a popup 600 px of height; ten rows alone need more. So the list shows a few videos
+// at a time, with a tab for each part under it.
+const STATS_SHOWN = 10; // videos listed
+const STATS_PAGE = 5; // videos on one tab
+
+function statsPages(items) {
+  const list = $("stList");
+  const tabs = $("stPages");
+  const count = Math.ceil(items.length / STATS_PAGE);
+  const open = (page) => {
+    list.replaceChildren(...items.slice(page * STATS_PAGE, (page + 1) * STATS_PAGE));
+    Array.from(tabs.children).forEach((tab, index) => tab.setAttribute("aria-selected", String(index === page)));
+  };
+  list.style.minHeight = "";
+  tabs.replaceChildren(
+    ...Array.from({ length: count > 1 ? count : 0 }, (_, page) => {
+      const first = page * STATS_PAGE + 1;
+      const last = Math.min(items.length, first + STATS_PAGE - 1);
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.setAttribute("role", "tab");
+      tab.textContent = first === last ? `Video ${first}` : `Videos ${first}–${last}`;
+      tab.addEventListener("click", () => open(page));
+      return tab;
+    })
+  );
+  tabs.hidden = count < 2;
+  open(0);
+  // a last tab with fewer videos keeps the height of a full one, so the tabs stay where they are
+  if (count > 1) list.style.minHeight = `${list.offsetHeight}px`;
+}
+
 async function analyze(event) {
   if (event) event.preventDefault();
   const username = $("stUser").value.trim().replace(/^@/, "");
   const msg = $("stMsg");
   $("stBest").hidden = true;
-  $("stList").replaceChildren();
+  statsPages([]);
   if (!username) return setMsg(msg, "Type a TikTok username first.", "bad");
   setMsg(msg, "Reading recent videos… the first lookup can take up to a minute.");
   const reply = await busyButton($("stGo"), () => send({ type: MSG.profileStats, username }));
@@ -476,8 +536,9 @@ async function analyze(event) {
     $("stBest").hidden = false;
   }
 
-  $("stList").replaceChildren(
-    ...videos.slice(0, 10).map((video, index) => {
+  const shown = videos.slice(0, STATS_SHOWN);
+  statsPages(
+    shown.map((video, index) => {
       const item = document.createElement("li");
       const thumb = document.createElement("div");
       thumb.className = "thumb";
@@ -501,7 +562,9 @@ async function analyze(event) {
       return item;
     })
   );
-  setMsg(msg, `${videos.length} recent videos from @${reply.username}.`);
+  setMsg(msg, videos.length > shown.length
+    ? `${shown.length} of ${videos.length} recent videos from @${reply.username} shown.`
+    : `${videos.length} recent videos from @${reply.username}.`);
 }
 
 /* ---- upload view: clips in the app's own folder ---------------------------------- */
@@ -682,7 +745,8 @@ chrome.storage.local.get(DEFAULTS, (stored) => {
   checkEngine();
   setInterval(() => {
     if ($("view-main").hidden) return;
-    checkEngine();
-    checkTab();
+    // a check that is still out (a slow app, a tab that does not answer) is not started a second time
+    if (!checkEngine.busy()) checkEngine();
+    if (!checkTab.busy()) checkTab();
   }, 2500);
 });

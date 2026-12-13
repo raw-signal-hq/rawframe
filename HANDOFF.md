@@ -819,3 +819,24 @@ Account stats.
 
 **Exact next step**: step 2.6 (popup: poll guard, Account stats list within 600 px), when the user
 says to continue. Still open for the user: stats list scrolling or fewer rows.
+
+## Phase 2 step 2.6: popup, stats tabs and poll guard (2026-12-13, written 21:29)
+
+Branch `phase2-contracts`. Plan finding F5. The user asked for tabs at the bottom for Account stats.
+
+- Files changed: `extension/popup.js` (`single()`, `statsPages()`, the message), `extension/popup.html`
+  (`#stPages` under the list), `extension/popup.css` (lit tab, stats rows a little tighter).
+- New file: `tests/popup_views.mjs` (22 checks, real Chrome, needs no app and no internet; written
+  first, 9 failed on the old popup). It replaces the one-off `tests/tmp/views_shot.mjs`.
+- One-off, not tracked: `tests/tmp/apply_popup_2_6.py`.
+
+Passed: popup_views 22/0, method 101/0, background 28/0, contract 37/0, worker 42/0, app_test 47/0,
+options_test.py 13/0, engine_api_test.py 19/0, e2e 98/0, options.test.mjs 12/0; both stats tab
+screenshots looked at. Failed: nothing. Not run: `background.test.mjs --live`,
+`tests/coremedia_ab.py`, `tests/quality_test.py`. Not exercised: cover thumbnails, a real stats lookup.
+
+App restarted from `app/`, answers on 127.0.0.1:8798. The extension changed: reload it at
+`chrome://extensions`.
+
+**Exact next step**: the user decides on step 2.7 (split `content.js` / `popup.js` into smaller
+files; optional). After that Phase 3, step 3.1.
