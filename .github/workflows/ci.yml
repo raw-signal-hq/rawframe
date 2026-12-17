@@ -11,29 +11,51 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
       - name: Install FFmpeg
         run: choco install ffmpeg -y --no-progress
 
-      - name: Check Python syntax
-        run: python -m py_compile app/errors.py app/media.py app/mp4patch.py app/service.py app/RawFrame.pyw
+      - name: Check Python syntax & JS syntax
+        shell: pwsh
+        run: |
+          python -m py_compile app/errors.py app/media.py app/mp4patch.py app/service.py app/RawFrame.pyw
+          Get-ChildItem extension\*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit 1 } }
 
-      - name: Run Python patch verification tests
-        run: python tests/patch_proof.py
+      - name: Static security scan (Bandit — high severity)
+        run: |
+          python -m pip install --quiet bandit
+          bandit -r app -ll --skip B101,B404,B603,B607
+
+      - name: Run Python engine & patch tests
+        run: |
+          python tests/patch_proof.py
+          python tests/engine_api_test.py
+          python tests/options_test.py
 
       - name: Run Extension & Contract Node tests
         run: node --test tests/contract.test.mjs tests/method.test.mjs tests/background.test.mjs tests/patch_proof.test.mjs tests/worker.test.mjs
 
       - name: Run MP4 Parser Parity tests
         run: node tests/mp4_parity.mjs
+
+      - name: Run Headless Chrome Popup UI tests
+        run: node tests/popup_views.mjs
+
+      - name: Upload Popup UI screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: popup-ui-screenshots
+          path: tests/tmp/popup-*.png
+          if-no-files-found: ignore

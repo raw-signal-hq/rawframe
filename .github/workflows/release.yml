@@ -4,26 +4,57 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  package:
+  build-and-release:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Package Extension & App
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install PyInstaller
+        run: python -m pip install --quiet pyinstaller
+
+      - name: Build standalone RawFrame.exe & package Extension
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path extension\* -DestinationPath "dist/rawframe-extension-${{ github.ref_name }}.zip" -Force
-          Compress-Archive -Path app\errors.py,app\media.py,app\mp4patch.py,app\service.py,app\RawFrame.pyw,app\rawframe.ico -DestinationPath "dist/rawframe-app-${{ github.ref_name }}.zip" -Force
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev-" + "${{ github.sha }}".Substring(0, 7) }
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+          pyinstaller --noconfirm --clean --onefile --noconsole `
+            --name RawFrame `
+            --icon app/rawframe.ico `
+            --add-data "app/rawframe.ico;." `
+            --paths app `
+            app/RawFrame.pyw
+
+          Copy-Item "dist/RawFrame.exe" "dist-release/RawFrame-$tag-win64.exe" -Force
+          Compress-Archive -Path extension\* -DestinationPath "dist-release/rawframe-extension-$tag.zip" -Force
+
+          Get-ChildItem dist-release\* | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content -Path "dist-release/SHA256SUMS.txt" -Encoding ASCII
+
+      - name: Upload build artifact (manual runs)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
         with:
-          files: dist/*.zip
+          name: rawframe-dev-build
+          path: dist-release/*
+
+      - name: Publish GitHub Release (tags)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist-release/*
           generate_release_notes: true

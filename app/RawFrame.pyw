@@ -24,6 +24,7 @@ from tkinter import filedialog, messagebox
 import service
 
 HERE = Path(__file__).resolve().parent
+ASSET_DIR = Path(getattr(sys, "_MEIPASS", HERE))
 TITLE = "RawFrame"
 # One address for both cases: TikTok shows its QR-code sign-in here when signed out,
 # and goes straight to the upload page when already signed in.
@@ -830,7 +831,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     root.title(TITLE)
-    root.iconbitmap(str(HERE / "rawframe.ico"))
+    root.iconbitmap(str(ASSET_DIR / "rawframe.ico"))
     root.report_callback_exception = lambda *exc: service.log.error("window error", exc_info=exc)
     app = App(root, server)
     service.HAS_WINDOW = True
@@ -839,7 +840,7 @@ def main():
     root.deiconify()
     root.update()
     style_titlebar(root)
-    app.tray = Tray(HERE / "rawframe.ico", "RawFrame - local engine running")
+    app.tray = Tray(ASSET_DIR / "rawframe.ico", "RawFrame - local engine running")
     service.log.info("tray icon %s", "added" if app.tray.ok else "NOT added: closing the window will quit")
     app.drop_hook = accept_drops(root, app.dropped)
     # videos dropped on the app's shortcut (or passed on the command line) are queued like dropped ones
