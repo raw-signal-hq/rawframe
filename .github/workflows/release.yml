@@ -23,7 +23,7 @@ jobs:
           Compress-Archive -Path app\errors.py,app\media.py,app\mp4patch.py,app\service.py,app\RawFrame.pyw,app\rawframe.ico -DestinationPath "dist/rawframe-app-${{ github.ref_name }}.zip" -Force
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: dist/*.zip
           generate_release_notes: true
