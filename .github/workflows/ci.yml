@@ -23,8 +23,14 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Install FFmpeg
+        run: choco install ffmpeg -y --no-progress
+
       - name: Check Python syntax
         run: python -m py_compile app/errors.py app/media.py app/mp4patch.py app/service.py app/RawFrame.pyw
+
+      - name: Run Python patch verification tests
+        run: python tests/patch_proof.py
 
       - name: Run Extension & Contract Node tests
         run: node --test tests/contract.test.mjs tests/method.test.mjs tests/background.test.mjs tests/patch_proof.test.mjs tests/worker.test.mjs
