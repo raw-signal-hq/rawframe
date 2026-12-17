@@ -1,3 +1,34 @@
+# HANDOFF — RawFrame (2026-12-17)
+
+## Latest session (2026-12-17, Antigravity — user-approved direct edits)
+- **Files changed:** `app/service.py`, `app/RawFrame.pyw`, `extension/bridge.js`, `extension/content.js`, `extension/popup.js`, `tests/contract.test.mjs`, `.gitignore`
+- **Installed tool:** `C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20250112-windows` (2025 Vulkan build with `rife-v4.26`, `rife-v4.25`, `rife-v4.25-lite`, `rife-v4.6`; old `20221029` folder kept intact as fallback).
+- **What changed:**
+  - **Gameplay RIFE + NVENC pipeline (`app/service.py`, `app/RawFrame.pyw`):**
+    - Auto-resolves `RIFE_DIR` (env → bundled `tools/rife` → `20250112` → `20221029`) and defaults to `rife-v4.25`, with curated 4-model selector (`v4.26`, `v4.25`, `v4.25-lite`, `v4.6`) synced between `RawFrame.pyw` and the extension popup.
+    - Auto-tunes RIFE threads (`rife_threads()` → `4:2:4` on this 12-thread PC) and enables UHD optical-flow mode (`-u`) automatically for 4K+ clips.
+    - Upgraded NVENC (`h264_nvenc` / `hevc_nvenc`) with `-multipass fullres -rc-lookahead 32 -bf 3 -b_ref_mode middle -spatial-aq 1 -temporal-aq 1 -aq-strength 8` and `lanczos` scaling for sharper gameplay edges and cleaner dark textures.
+    - Fixed false CoreMedia warning via `_apply_coremedia()` and added 1 MB × 3 `RotatingFileHandler` for `app/rawframe.log`.
+    - Styled the Windows 11 title bar in `app/RawFrame.pyw` (`style_titlebar()`): seamless `#1b1b18` matte-dark caption, `#8f8c80` muted title text, dark controls, and subtle `#5d6b1f` acid-lime hairline window border via `DwmSetWindowAttribute`.
+    - Staged clip queue + **Run** button in `app/RawFrame.pyw`: dropping/picking clips stages them as `READY` cards with live option previews and a `Remove` link instead of rendering immediately; pressing **Run (`N clips`)** starts all staged clips with the currently chosen options (`tests/options_test.py`, `tests/engine_api_test.py`, `tests/app_test.py` updated).
+  - **Extension tall layout, Auto-ON & live hook proof (`extension/contract.js`, `extension/content.js`, `extension/popup.html`, `extension/popup.css`, `extension/popup.js`):**
+    - Narrowed popup to a tall 376 px console keeping all original bevelled hardware keycaps & LED bars; moved Mode to a 2×2 grid and tucked secondary/debug controls into a collapsible `Advanced ▾` drawer with live summary (`v4.25 · H.264 · CQ 19`).
+    - Auto-enables RawFrame (`enabled: true`) when opening TikTok Studio Upload, while locking it OFF (and hiding options) on every other website.
+    - Added live 3-dot hook proof strip (`JSON rewrite · ObjectURL · File input`) inside `This tab`.
+  - **Large-file safety (`extension/bridge.js`, `extension/content.js`, `extension/popup.js`, `tests/contract.test.mjs`):**
+    - Added 700 MB transfer cap (`MAX_BRIDGE_BYTES`) + streaming 30 s stall timeout (`readBlobSafely`) in `bridge.js` to prevent browser tab OOM/hangs on oversized clips, returning clean `FILE_TOO_LARGE` guidance in both `content.js` and `popup.js`.
+    - Added explicit `SERVICE_OFFLINE` message in Account Stats (`extension/popup.js`).
+  - **Repo hygiene (`.gitignore`):** Ignored `output/`, `*.log.*`, and `*.bak_*`.
+- **Verification:**
+  - Python: `engine_api_test.py` (19/19), `options_test.py` (13/13), `patch_proof.py` (27/27) — 59/59 passed.
+  - E2E GPU render (1080p60 → 120 fps, `rife-v4.25` + NVENC mastering flags + `patch_tkhd` + `verify_final`): PASS in 7.18s (`120/1`, `h264`, `bt709`, `av_offset_ms=0.0`, `playable=True`).
+  - Node: `contract.test.mjs`, `method.test.mjs`, `background.test.mjs`, `patch_proof.test.mjs`, `worker.test.mjs` (5/5 suites, 42/42 in worker), `mp4_parity.mjs` (37/37) — all passed.
+  - Skipped: `app_test.py` and `options.test.mjs` (live app currently holds port 8798).
+- **Files in progress:** None.
+- **Next step:** Restart RawFrame from the tray and reload the unpacked extension in Chrome so the new `rife-v4.25`/`v4.26` models, NVENC mastering pipeline, and large-file bridge protection take effect.
+
+---
+
 # HANDOFF — RawFrame (2026-12-13)
 
 Renamed and redesigned build of the 60 fps upload extension, plus a local Windows desktop app.

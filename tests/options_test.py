@@ -84,7 +84,10 @@ def main():
         root.update()
         with service.JOBS_LOCK:
             before = set(service.JOBS)
-        app.add([str(SOURCE)])  # what a drop on the window does
+        app.add([str(SOURCE)])  # what a drop on the window does: stages without starting
+        check(f"{label}: drop stages the clip until Run is pressed", newest_job(before) is None and len(app.staged) == 1,
+              len(app.staged))
+        app.run_staged()
         job = newest_job(before)
         runs[label] = finished(root, job) if job else None
         check(f"{label}: the window's job carries the shared choice", bool(job) and job.spec["coremedia"] == value,

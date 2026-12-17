@@ -49,6 +49,7 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -61,11 +62,28 @@ from mp4patch import (CORE_CONTAINERS, CORE_MEDIA, coremedia_names, patch_coreme
                       patch_position, patch_tkhd, tkhd_patch_offset, tkhd_value)
 
 # Where rife-ncnn-vulkan lives. Set RAWFRAME_RIFE_DIR to use another copy.
-RIFE_DIR = Path(os.environ.get("RAWFRAME_RIFE_DIR") or r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20221029-windows")
-RIFE = RIFE_DIR / "rife-ncnn-vulkan.exe"
-DEFAULT_MODEL = "rife-v4.6"
-
 HERE = Path(__file__).resolve().parent
+
+
+def _find_rife_dir():
+    env = os.environ.get("RAWFRAME_RIFE_DIR")
+    if env:
+        return Path(env)
+    for candidate in (
+        HERE / "tools" / "rife",
+        Path(r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20250112-windows"),
+        Path(r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20221029-windows"),
+    ):
+        if (candidate / "rife-ncnn-vulkan.exe").is_file():
+            return candidate
+    return Path(r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20221029-windows")
+
+
+RIFE_DIR = _find_rife_dir()
+RIFE = RIFE_DIR / "rife-ncnn-vulkan.exe"
+PREFERRED_MODELS = ("rife-v4.26", "rife-v4.25", "rife-v4.25-lite", "rife-v4.6")
+DEFAULT_MODEL = "rife-v4.25" if (RIFE_DIR / "rife-v4.25").is_dir() else "rife-v4.6"
+
 VERSION = "2.4.1"
 # Where the app saves what it enhanced; the extension's Upload button lists this folder.
 OUTPUT_DIR = Path(os.environ.get("RAWFRAME_OUTPUT_DIR") or Path.home() / "Videos" / "RawFrame")
@@ -373,10 +391,19 @@ def run_stage(job, stage, cmd, total, measure, log_path, frames_dir=None):
 def list_models():
     """Model folders that can render to an exact frame count (the rife-v4 family), best first."""
     try:
+        curated = [name for name in PREFERRED_MODELS if (RIFE_DIR / name).is_dir()]
+        if curated:
+            return curated
         names = sorted((p.name for p in RIFE_DIR.glob("rife-v4*") if p.is_dir()), reverse=True)
     except OSError:
         names = []
     return names or [DEFAULT_MODEL]
+
+
+def rife_threads():
+    """Balanced load:proc:save threads for rife-ncnn-vulkan based on available CPU cores."""
+    io = min(4, max(2, (os.cpu_count() or 6) // 3))
+    return f"{io}:2:{io}"
 
 
 def options():
@@ -502,13 +529,15 @@ def encoder_args(width, height, encoder="h264_nvenc", cq=DEFAULT_CQ, fps=60):
     # NVENC minimum is 145x49; tiny sources (or the software choice) go through libx264 instead.
     if width < 160 or height < 64 or encoder == "libx264":
         return ["-c:v", "libx264", "-preset", "slow", "-crf", str(cq), *cap]
-    # Adaptive quantisation costs no measurable time here and buys quality at the same cq.
-    aq = ["-spatial-aq", "1", "-temporal-aq", "1"]
+    # Ada/Turing+ NVENC mastering flags: 2-pass full-res VBR, 32-frame lookahead, B-frame
+    # reference pyramid, and spatial+temporal AQ keep fast gameplay pans and dark textures clean.
+    hq = ["-multipass", "fullres", "-rc-lookahead", "32", "-bf", "3", "-b_ref_mode", "middle",
+          "-spatial-aq", "1", "-temporal-aq", "1", "-aq-strength", "8"]
     if encoder == "hevc_nvenc":
         return ["-c:v", "hevc_nvenc", "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", str(cq),
-                "-b:v", "0", *cap, *aq]
+                "-b:v", "0", *cap, *hq]
     return ["-c:v", "h264_nvenc", "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", str(cq),
-            "-b:v", "0", *cap, *aq]
+            "-b:v", "0", *cap, *hq]
 
 
 # What every finished file says about its colours, whatever the source said: BT.709, limited range.
@@ -543,7 +572,7 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
         # from the one input, so their timing stays as it is; -r makes a variable rate constant.
         expected = info["duration"]
         vf = (f"{even}:in_color_matrix={colour['matrix']}:out_color_matrix=bt709:out_range=tv"
-              f":flags=bicubic+accurate_rnd+full_chroma_int,{OUT_STAMP}")
+              f":flags=lanczos+accurate_rnd+full_chroma_int,{OUT_STAMP}")
         cmd = ["ffmpeg", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", *sound,
                "-vf", vf, "-r", str(target), "-fps_mode", "cfr",
                *encoder_args(info["width"], info["height"], encoder, cq, target),
@@ -579,9 +608,11 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
 
         # Frames are written as JPEG: RIFE keeps them at ~53 dB, so they are visually lossless next to
         # the PNG source, while load, disk and the final decode are far cheaper than PNG (about 2x overall).
-        run_stage(job, "interpolate",
-                  [RIFE, "-i", din, "-o", dout, "-m", resolve_model(model), "-n", str(n_out),
-                   "-f", "%08d.jpg", "-j", "3:2:2"],
+        rife_cmd = [RIFE, "-i", din, "-o", dout, "-m", resolve_model(model), "-n", str(n_out),
+                    "-f", "%08d.jpg", "-j", rife_threads()]
+        if max(info["width"], info["height"]) >= 2160:  # 4K+ gameplay needs UHD optical-flow scale
+            rife_cmd.append("-u")
+        run_stage(job, "interpolate", rife_cmd,
                   n_out, lambda: count_frames(dout, ".jpg"), work / "interpolate.log", dout)
         got = count_frames(dout, ".jpg")
         if got < 2:
@@ -602,7 +633,7 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
         # No -shortest: it drops the last audio packet (about 20 ms). The source's audio is kept whole.
         # RIFE's frames are full-range JPEG (BT.601 by definition): convert them to BT.709, limited range.
         vf = (f"{even}:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv"
-              f":flags=bicubic+accurate_rnd+full_chroma_int,{OUT_STAMP}")
+              f":flags=lanczos+accurate_rnd+full_chroma_int,{OUT_STAMP}")
         cmd += ["-vf", vf, *encoder_args(info["width"], info["height"], encoder, cq, target), *OUT_COLOUR, dst]
         run_stage(job, "encode", cmd, got, lambda: ffmpeg_frame(work / "encode.log"), work / "encode.log")
 
@@ -704,6 +735,17 @@ def submit(src, name, spec, source="app", keep=None, job_id=None):
     return job
 
 
+def _apply_coremedia(job, target, enabled):
+    """Apply Apple CoreMedia handler names when enabled; count tracks that carry them."""
+    if not enabled:
+        return 0
+    renamed = patch_coremedia(target)
+    present = sum(1 for k, v in coremedia_names(target).items() if CORE_MEDIA.get(k) == v.encode("latin1"))
+    if not renamed and not present:
+        log.warning("[%s] CoreMedia names not applied (no video/audio handler found)", job.id)
+    return max(renamed, present)
+
+
 def run_job(job):
     """One job on the render worker, from the source to the checked file in the output folder."""
     spec, src, work, target = job.spec, Path(job.spec["src"]), None, None
@@ -731,7 +773,7 @@ def run_job(job):
             if wrong:
                 raise EnhanceError("VERIFY_FAILED", f"The patched copy is not the source plus the patch: {wrong}.")
             job.update("patch", 60, "checking the patched file")
-            renamed = patch_coremedia(target) if spec.get("coremedia") else 0
+            renamed = _apply_coremedia(job, target, bool(spec.get("coremedia")))
             job.result = {**verify_final(target), "coremedia": renamed}
         else:
             work = Path(tempfile.mkdtemp(prefix="rawframe_"))
@@ -748,9 +790,7 @@ def run_job(job):
                 raise EnhanceError("VERIFY_FAILED", "The RawFrame patch could not be applied to the render.")
             if target.stat().st_size != size:  # four bytes written in place: the size cannot change
                 raise EnhanceError("VERIFY_FAILED", "The patch changed the size of the render.")
-            renamed = patch_coremedia(target) if spec.get("coremedia") else 0
-            if spec.get("coremedia") and not renamed:
-                log.warning("[%s] CoreMedia names not applied (no video/audio handler found)", job.id)
+            renamed = _apply_coremedia(job, target, bool(spec.get("coremedia")))
             job.update("verify", 50, "checking the finished file")
             job.result = {**result, **verify_final(target, result), "coremedia": renamed}
         job.output = target
@@ -1230,7 +1270,9 @@ def sweep_stale_temp(limit=JOB_TTL):
 
 
 def setup_logging():
-    handlers: list[logging.Handler] = [logging.FileHandler(HERE / "rawframe.log", encoding="utf-8")]
+    handlers: list[logging.Handler] = [
+        RotatingFileHandler(HERE / "rawframe.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    ]
     if sys.stderr is not None:  # absent under pythonw
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)

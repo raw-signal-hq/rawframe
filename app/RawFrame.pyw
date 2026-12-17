@@ -305,6 +305,12 @@ class Key(tk.Canvas):
         self.lit = lit
         self.paint()
 
+    def set_label(self, label, cap=None):
+        self.label = label
+        if cap is not None:
+            self.cap = cap
+        self.paint()
+
     def paint(self):
         px, w, h = self.px, self.winfo_width(), self.winfo_height()
         if w < 8:
@@ -399,6 +405,7 @@ class App:
         self.px = px = lambda n: round(n * root.winfo_fpixels("1i") / 96)  # layout pixels follow the display scale
         self.width = px(376)  # the queue column, inside the bay
         self.cards = {}  # job id -> widgets of its row in the queue
+        self.staged = []  # clips added in this window, waiting for the user to press Run
         self.cleared = set()
         self.dropped = []  # paths dropped on the window, filled by the drop hook
         self.tray = None  # set by main(); without it the X closes the app
@@ -425,7 +432,7 @@ class App:
         lamp.pack(side="right", padx=(0, px(5)))
 
         # Only the rife-v4 family can render to an exact frame count, which the chain needs.
-        models = sorted(p.name for p in service.RIFE_DIR.glob("rife-v4*") if p.is_dir())
+        models = service.list_models()
         # The options live in the engine (settings.json): the extension's popup reads and changes the
         # same ones, so this window shows them and follows them (see pull_options).
         saved, self.options_at = service.current_options()
@@ -444,7 +451,7 @@ class App:
         show_cq = lambda *_: readout.configure(text=f"CQ {self.cq.get()}")
         self.cq.trace_add("write", show_cq)
         show_cq()
-        self.model = self.segmented(left, "RIFE model", [(m, m.removeprefix("rife-"), "") for m in reversed(models)],
+        self.model = self.segmented(left, "RIFE model", [(m, m.removeprefix("rife-"), "") for m in models],
                                     saved["model"])
         self.encoder = self.segmented(left, "Encoder", [(key, name, "") for key, name in ENCODERS.items()], saved["encoder"])
         for var in (self.fps, self.model, self.encoder, self.cq):
@@ -457,16 +464,18 @@ class App:
         drop.create_text(self.width // 2, px(43), text="or click to choose mp4, mov, mkv, webm", font=(FONT, 8), fill=SUB)
         drop.bind("<Button-1>", lambda e: self.choose())
 
-        self.list = tk.Canvas(bay, width=self.width, height=px(238), bg=WELL, highlightthickness=0)
+        self.list = tk.Canvas(bay, width=self.width, height=px(206), bg=WELL, highlightthickness=0)
         self.list.pack(pady=px(8))
         self.rows = tk.Frame(self.list, bg=WELL)
         self.list.create_window(0, 0, window=self.rows, anchor="nw", width=self.width)
         self.rows.bind("<Configure>", lambda e: self.list.configure(scrollregion=(0, 0, self.width, e.height)))
         root.bind_all("<MouseWheel>", self.scroll)
-        self.empty = tk.Label(self.rows, text="No videos yet. Drop some above, or pick one on TikTok with RawFrame set to GPU.",
+        self.empty = tk.Label(self.rows, text="No videos yet. Drop some above, adjust your options, then press Run.",
                               font=(FONT, 9), fg=SUB, bg=WELL, pady=px(24), wraplength=self.width - px(24))
         self.empty.pack(fill="x")
 
+        self.run_key = Key(bay, px, "Run", self.run_staged, lamp=False, cap=False, bg=WELL)
+        self.run_key.pack(fill="x", pady=(0, px(6)))
         Key(bay, px, "Open TikTok upload page", self.open_tiktok, lamp=False, cap=True, bg=WELL).pack(fill="x")
         foot = tk.Frame(bay, bg=WELL)
         foot.pack(fill="x", pady=(px(6), 0))
@@ -490,6 +499,7 @@ class App:
         except tk.TclError:
             return
         _, self.options_at = service.set_options(chosen)
+        self.update_staged_summary()
 
     def pull_options(self):
         """The extension's popup changed an option: show it here."""
@@ -504,6 +514,7 @@ class App:
         finally:
             self.syncing = False
         self.options_at = at
+        self.update_staged_summary()
 
     def legend(self, parent, text):
         """The small engraved caption over a group of controls."""
@@ -535,10 +546,80 @@ class App:
             parent=self.root, title="Choose videos",
             filetypes=[("Videos", "*.mp4 *.mov *.mkv *.webm *.m4v"), ("All files", "*.*")]))
 
+    def staged_summary(self):
+        """Short description of the currently selected options shown on staged (not-yet-run) clips."""
+        fps = self.fps.get()
+        if fps == "patch":
+            return "Patch only  ·  press Run to start"
+        enc = ENCODERS.get(self.encoder.get(), self.encoder.get())
+        model = self.model.get().removeprefix("rife-")
+        return f"{fps} fps  ·  {model}  ·  {enc}  ·  CQ {self.cq.get()}  ·  press Run"
+
+    def update_staged_summary(self):
+        if not self.staged:
+            return
+        text = self.staged_summary()
+        for item in self.staged:
+            item["detail"].configure(text=text)
+
+    def update_run_key(self):
+        count = len(self.staged)
+        if count:
+            self.run_key.set_label(f"Run ({count} clip{'s' if count != 1 else ''})", cap=True)
+        else:
+            self.run_key.set_label("Run", cap=False)
+
     def add(self, paths):
+        """Stage clips so the user can adjust options before pressing Run."""
+        existing = {item["path"] for item in self.staged}
         for path in map(Path, paths):
-            if path.is_file():
-                self.submit(path)
+            if path.is_file() and path not in existing:
+                existing.add(path)
+                self.empty.pack_forget()
+                self.staged.append(self.staged_card(path))
+        self.update_run_key()
+
+    def staged_card(self, path):
+        px, inner = self.px, self.width - self.px(22)
+        frame = tk.Frame(self.rows, bg=CARD, padx=px(10), pady=px(8), highlightthickness=1, highlightbackground=SLOT)
+        others = [w for w in self.rows.winfo_children() if w is not frame and w.winfo_manager()]
+        frame.pack(fill="x", pady=(0, px(8)), **({"before": others[0]} if others else {}))
+        top = tk.Frame(frame, bg=CARD)
+        top.pack(fill="x")
+        name = path.name or "video"
+        tk.Label(top, text=name if len(name) <= 26 else name[:23] + "...", font=(FONT, 9, "bold"), fg=TEXT,
+                 bg=CARD, anchor="w").pack(side="left")
+        tk.Label(top, text="READY", font=(MONO, 8, "bold"), fg=ACCENT, bg=CARD, anchor="e").pack(side="right")
+        low = tk.Frame(frame, bg=CARD)
+        low.pack(fill="x", pady=(px(5), 0))
+        item = {"path": path, "frame": frame, "detail": None}
+        tk.Button(low, text="Remove", command=lambda: self.unstage(item), font=(FONT, 8, "underline"), relief="flat",
+                  bd=0, cursor="hand2", padx=0, pady=0, fg=TEXT, bg=CARD, activebackground=CARD,
+                  activeforeground=RED).pack(side="right", anchor="n", padx=(px(8), 0))
+        detail = tk.Label(low, text=self.staged_summary(), font=(FONT, 8), fg=SUB, bg=CARD, anchor="w",
+                          justify="left", wraplength=inner - px(56))
+        detail.pack(side="left", fill="x")
+        item["detail"] = detail
+        return item
+
+    def unstage(self, item):
+        if item in self.staged:
+            self.staged.remove(item)
+            item["frame"].destroy()
+            self.update_run_key()
+            if not self.cards and not self.staged:
+                self.empty.pack(fill="x")
+
+    def run_staged(self):
+        """Start enhancing every staged clip with the options currently selected in the window."""
+        if not self.staged:
+            return
+        queued, self.staged[:] = list(self.staged), []
+        for item in queued:
+            item["frame"].destroy()
+        self.update_run_key()
+        for item in queued:
+            self.submit(item["path"])
 
     def submit(self, src):
         """Queue one file from this PC on the same render worker the extension's videos use."""
@@ -650,7 +731,7 @@ class App:
         for job_id in [k for k, card in self.cards.items() if card["finished"]]:
             self.cards.pop(job_id)["frame"].destroy()
             self.cleared.add(job_id)
-        if not self.cards:
+        if not self.cards and not self.staged:
             self.empty.pack(fill="x")
         self.list.yview_moveto(0)
 
@@ -702,6 +783,30 @@ class App:
         self.root.destroy()
 
 
+def _colorref(hex_color):
+    """'#rrggbb' -> Win32 COLORREF (0x00BBGGRR) for DwmSetWindowAttribute."""
+    c = hex_color.lstrip("#")
+    return int(c[4:6] + c[2:4] + c[0:2], 16)
+
+
+def style_titlebar(root):
+    """Apply seamless matte-dark title bar, muted text, and subtle lime border on Windows 11."""
+    try:
+        hwnd = user32.GetParent(root.winfo_id()) or root.winfo_id()
+        dwm = ctypes.windll.dwmapi
+        for attr, val in (
+            (20, 1),                      # DWMWA_USE_IMMERSIVE_DARK_MODE
+            (19, 1),                      # older Win10 dark mode fallback
+            (35, _colorref(BG)),          # DWMWA_CAPTION_COLOR (#1b1b18 seamless body match)
+            (36, _colorref(SUB)),         # DWMWA_TEXT_COLOR (#8f8c80 understated title)
+            (34, _colorref(SLOT)),        # DWMWA_BORDER_COLOR (#5d6b1f subtle lime hairline)
+        ):
+            v = ctypes.c_int(val)
+            dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), ctypes.c_int(attr), ctypes.byref(v), ctypes.sizeof(v))
+    except Exception:
+        pass
+
+
 def main():
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
     shell32.SetCurrentProcessExplicitAppUserModelID("RawFrame.App")  # own taskbar icon
@@ -729,8 +834,11 @@ def main():
     root.report_callback_exception = lambda *exc: service.log.error("window error", exc_info=exc)
     app = App(root, server)
     service.HAS_WINDOW = True
+    root.update_idletasks()
+    style_titlebar(root)
     root.deiconify()
     root.update()
+    style_titlebar(root)
     app.tray = Tray(HERE / "rawframe.ico", "RawFrame - local engine running")
     service.log.info("tray icon %s", "added" if app.tray.ok else "NOT added: closing the window will quit")
     app.drop_hook = accept_drops(root, app.dropped)

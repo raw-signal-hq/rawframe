@@ -108,7 +108,8 @@ def main():
     check("worker running: the jobs are still listed, finished",
           [job.stage for job in service.snapshot()] == ["done", "error", "done"], [(job.stage, job.detail) for job in service.snapshot()])
     check("finished: both calls agree with the tables", (service.snapshot(), service.pending()) == tables())
-    app.add([str(SOURCE)])  # what a drop on the window does
+    app.add([str(SOURCE)])  # what a drop on the window does (stages until Run)
+    app.run_staged()
     check("window: a dropped video gets its row and finishes",
           pump(root, lambda: len(app.cards) == 4 and service.snapshot()[-1].stage == "done" and service.pending() == 0),
           (len(app.cards), service.snapshot()[-1].stage))

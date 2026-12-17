@@ -133,18 +133,25 @@ function render() {
     $("powerTitle").textContent = "RawFrame";
     $("powerSub").textContent = "checking this tab…";
   } else if (locked) {
-    $("powerTitle").textContent = "Only available on TikTok Studio Upload";
-    $("powerSub").textContent = `RawFrame does nothing on this page  ·  ${settings.enabled ? "switched on" : "switched off"}  ·  ${summary()}`;
+    $("powerTitle").textContent = "RawFrame is off";
+    $("powerSub").textContent = "TikTok Studio Upload only  ·  cannot be turned on here";
   } else {
     $("powerTitle").textContent = settings.enabled ? "RawFrame is on" : "RawFrame is off";
     $("powerSub").textContent = settings.enabled ? `${summary()}  ·  click to switch off` : `click to switch on  ·  ${summary()}`;
   }
+  $("renderOptions").hidden = locked;
 
-  // one mode out of four, then the three render options the app shows too
+  // one mode out of four, then the secondary render & page options inside Advanced
   fillSeg($("optMode"), MODES, mode, pickMode);
   $("modeCap").textContent = `Mode  ·  ${MODE_HINT[mode]}`;
   $("renderOptions").dataset.render = String(settings.mode === "gpu");
   const model = engine.models.includes(settings.gpuModel) ? settings.gpuModel : engine.defaultModel;
+  const advSum = $("advSummary");
+  if (advSum) {
+    const shortModel = String(model || "").replace(/^rife-/, "");
+    const encLabel = ENCODER_LABEL[settings.gpuEncoder] || settings.gpuEncoder;
+    advSum.textContent = `${shortModel}  ·  ${encLabel}  ·  CQ ${settings.gpuCq}`;
+  }
   fillSeg(
     $("optModel"),
     engine.models.map((name) => ({ value: name, label: name })),
@@ -192,14 +199,24 @@ function render() {
 
   // header line + the two status rows
   $("engineLine").textContent = !engine.checked
-    ? "looking for the app…"
+    ? "looking for app…"
     : engine.online
-      ? `${engine.gpu || "GPU"}  ·  local engine ${C.APP_HOST}:${C.APP_PORT}`
-      : `app not running  ·  ${C.APP_HOST}:${C.APP_PORT}`;
+      ? `${engine.gpu || "GPU"}  ·  :${C.APP_PORT}`
+      : `app offline  ·  :${C.APP_PORT}`;
 
   $("jobTab").dataset.tone = tab.kind;
   $("tabState").textContent = tab.state;
   $("tabDetail").textContent = tab.detail;
+  const strip = $("hooksStrip");
+  if (strip) {
+    const h = !locked && tab.hooks;
+    strip.hidden = !h;
+    if (h) {
+      $("hkRewrite").dataset.ok = String(Boolean(h.rewrite));
+      $("hkUrl").dataset.ok = String(Boolean(h.objectUrl));
+      $("hkInput").dataset.ok = String(Boolean(h.input));
+    }
+  }
   const action = $("tabAction");
   action.hidden = !tab.action;
   action.onclick = tab.action;
@@ -224,8 +241,19 @@ function render() {
 
 /* ---- this tab ------------------------------------------------------------------- */
 
-function showTab(kind, state, detail, action, check, checkTone) {
-  Object.assign(tab, { known: true, locked: false, other: false, kind, state, detail, action: action || null, check: check || "", checkTone: checkTone || "" });
+function showTab(kind, state, detail, action, check, checkTone, hooks) {
+  Object.assign(tab, {
+    known: true,
+    locked: false,
+    other: false,
+    kind,
+    state,
+    detail,
+    action: action || null,
+    check: check || "",
+    checkTone: checkTone || "",
+    hooks: hooks || null
+  });
   render();
 }
 
@@ -305,7 +333,8 @@ const checkTab = single(async function readTab() {
       detail: "Only available on TikTok Studio Upload. RawFrame does nothing on this page.",
       action: null,
       check: "ONLY ON THE UPLOAD PAGE",
-      checkTone: ""
+      checkTone: "",
+      hooks: null
     });
     return render();
   }
@@ -337,8 +366,9 @@ const checkTab = single(async function readTab() {
     const what = !seen || !seen.hooks ? "Page hooks are not answering" : "The post rewrite test failed";
     return showTab("bad", "Reload", `${what}. Reload this tab.`, reload, "FAILED", "bad");
   }
+  const hooks = { rewrite: Boolean(seen.rewrite), objectUrl: Boolean(seen.objectUrl), input: Boolean(seen.input) };
   const passed = seen.input ? "PASSED 3/3" : "PASSED 2/3  ·  NO UPLOAD FIELD YET";
-  if (reply.busy) return showTab("ok", "Working", "Preparing the picked video…", null, passed, "ok");
+  if (reply.busy) return showTab("ok", "Working", "Preparing the picked video…", null, passed, "ok", hooks);
   if (reply.last) {
     const sent = reply.last;
     return showTab(
@@ -347,7 +377,8 @@ const checkTab = single(async function readTab() {
       [sent.title, sent.facts, sent.posted ? "post request patched" : ""].filter(Boolean).join("  ·  "),
       null,
       passed,
-      "ok"
+      "ok",
+      hooks
     );
   }
   const field = seen.input ? "upload field found" : "waiting for the upload field";
@@ -359,7 +390,8 @@ const checkTab = single(async function readTab() {
       : `Hooks live, ${field}. Switch RawFrame on.`,
     null,
     passed,
-    "ok"
+    "ok",
+    hooks
   );
 });
 
@@ -520,7 +552,8 @@ async function analyze(event) {
       {
         ACCOUNT_UNREADABLE: `The stats service could not read @${username}. It only works for public accounts with public videos: check the spelling, and that the account is not private.`,
         NO_VIDEOS: `@${username} has no public videos yet.`,
-        BAD_USERNAME: "That does not look like a TikTok username."
+        BAD_USERNAME: "That does not look like a TikTok username.",
+        SERVICE_OFFLINE: "The third-party stats service is offline or asleep. Try again in a minute."
       }[reply.error] || "The stats service did not answer. Try again in a moment.";
     return setMsg(msg, text, "bad");
   }
@@ -650,6 +683,7 @@ async function sendClip(name) {
       BUSY: "RawFrame is still working on another video in that tab.",
       NO_FIELD: "That TikTok tab has no empty upload field. Open a fresh upload page and try again.",
       NO_CLIP: "That clip is no longer in the folder.",
+      FILE_TOO_LARGE: "This clip is over 700 MB — drag it straight from the RawFrame folder into TikTok.",
       OLD_APP: "This RawFrame app is an older version: close it and open it again from the Desktop.",
       APP_OFFLINE: "The RawFrame app is not running. Open it from the Desktop.",
       APP_ERROR: "The RawFrame app could not send the clip."

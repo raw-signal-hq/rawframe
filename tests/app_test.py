@@ -204,6 +204,7 @@ def main():
     # 2. patch-only job
     app.fps.set("patch")
     app.add([str(src)])
+    app.run_staged()
     done = pump(lambda: any(j.stage in ("done", "error") for j in jobs()), 30)
     patched = OUT / "src30_patched.mp4"
     check("patch-only job finishes", done and patched.exists(), [(j.stage, j.detail) for j in jobs()])
@@ -220,6 +221,7 @@ def main():
     # 3. a real render with the chosen options (60 fps, H.265, CQ 23)
     app.fps.set("60")
     app.add([str(src)])
+    app.run_staged()
     root.update()
     pump(lambda: False, 1.2)
     capture(ctypes.windll.user32.GetParent(root.winfo_id()), str(TMP / "app-rendering.png"))

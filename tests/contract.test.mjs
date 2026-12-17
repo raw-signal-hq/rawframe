@@ -99,7 +99,7 @@ const settingKeys = [...scripts.content.matchAll(/\[("enabled"[^\]]+)\]\.map/g),
 check("scripts: every setting a script picks is one the contract knows", settingKeys.length >= 17 && settingKeys.every((key) => key in C.SETTINGS), settingKeys.filter((key) => !(key in C.SETTINGS)).join());
 const block = (name) => new RegExp(`const ${name} = \\{([^}]+)\\}`).exec(scripts.content);
 const keysOf = (name) => [...(block(name) ? block(name)[1] : "").matchAll(/^\s*(\w+):/gm)].map((m) => m[1]);
-const CLIENT_ONLY = ["SERVICE_OFFLINE", "PERMISSION", "NETWORK_ERROR"]; // found out in the tab, never sent by the app
+const CLIENT_ONLY = ["SERVICE_OFFLINE", "PERMISSION", "FILE_TOO_LARGE", "NETWORK_ERROR"]; // found out in the tab, never sent by the app
 check("content.js: every error it has words for is one the app can send (or one only the tab can find)",
   keysOf("ENHANCER_ERRORS").length > 0 && keysOf("ENHANCER_ERRORS").every((code) => C.ERRORS.includes(code) || CLIENT_ONLY.includes(code)),
   keysOf("ENHANCER_ERRORS").filter((code) => !C.ERRORS.includes(code) && !CLIENT_ONLY.includes(code)).join());

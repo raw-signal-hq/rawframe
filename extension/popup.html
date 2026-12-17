@@ -23,53 +23,64 @@
       <span id="powerSub">click to switch on</span>
     </button>
 
-    <!-- one mode out of four; the three options under it are the desktop app's and stay in sync with it -->
-    <section class="card grid" id="renderOptions" data-render="false">
+    <!-- primary mode choice; secondary & debug controls live inside Advanced below -->
+    <section class="card" id="renderOptions" data-render="false">
       <div class="cell wide">
         <span class="cap" id="modeCap">Mode</span>
-        <div class="seg" id="optMode" role="radiogroup" aria-label="Mode"></div>
+        <div class="seg mode-grid" id="optMode" role="radiogroup" aria-label="Mode"></div>
       </div>
-      <div class="cell" data-render>
-        <span class="cap">RIFE model</span>
-        <div class="seg" id="optModel" role="radiogroup" aria-label="RIFE model"></div>
-      </div>
-      <div class="cell" data-render>
-        <span class="cap" id="encoderCap">Encoder</span>
-        <div class="seg" id="optEncoder" role="radiogroup" aria-label="Encoder"></div>
-      </div>
-      <div class="cell wide" data-render>
-        <label class="cap" for="optCq" id="cqCap">Quality  ·  CQ 19  (lower = better)</label>
-        <input id="optCq" type="range" min="14" max="28" step="1" value="19">
-      </div>
-      <div class="cell wide" data-render>
-        <span class="cap" id="coreMediaCap">Apple handler names</span>
-        <div class="seg" id="optCoreMedia" role="radiogroup" aria-label="Apple handler names"></div>
-      </div>
-    </section>
+      <p class="note" id="modeNote" hidden></p>
 
-    <section class="card grid">
-      <div class="cell">
-        <span class="cap">If the app is off</span>
-        <div class="seg" id="optFallback" role="radiogroup" aria-label="If the app is off"></div>
-      </div>
-      <div class="cell">
-        <span class="cap">Badge on the upload page</span>
-        <div class="seg" id="optBadge" role="radiogroup" aria-label="Badge on the upload page"></div>
-      </div>
-      <div class="cell wide check">
-        <span class="cap">Injection check</span>
-        <span class="check-state mono" id="injectState" aria-live="polite">…</span>
-        <button id="injectRun" type="button">RUN CHECK NOW</button>
-      </div>
+      <details class="adv" id="advDrawer">
+        <summary class="adv-head">
+          <b>Advanced</b>
+          <span class="mono adv-summary" id="advSummary">v4.25 · H.264 · CQ 19</span>
+        </summary>
+        <div class="adv-body grid">
+          <div class="cell wide" data-render>
+            <span class="cap">RIFE model</span>
+            <div class="seg" id="optModel" role="radiogroup" aria-label="RIFE model"></div>
+          </div>
+          <div class="cell wide" data-render>
+            <span class="cap" id="encoderCap">Encoder</span>
+            <div class="seg" id="optEncoder" role="radiogroup" aria-label="Encoder"></div>
+          </div>
+          <div class="cell wide" data-render>
+            <label class="cap" for="optCq" id="cqCap">Quality  ·  CQ 19  (lower = better)</label>
+            <input id="optCq" type="range" min="14" max="28" step="1" value="19">
+          </div>
+          <div class="cell wide" data-render>
+            <span class="cap" id="coreMediaCap">Apple handler names</span>
+            <div class="seg" id="optCoreMedia" role="radiogroup" aria-label="Apple handler names"></div>
+          </div>
+          <div class="cell">
+            <span class="cap">If the app is off</span>
+            <div class="seg" id="optFallback" role="radiogroup" aria-label="If the app is off"></div>
+          </div>
+          <div class="cell">
+            <span class="cap">Upload page badge</span>
+            <div class="seg" id="optBadge" role="radiogroup" aria-label="Badge on the upload page"></div>
+          </div>
+          <div class="cell wide check">
+            <span class="cap">Injection</span>
+            <span class="check-state mono" id="injectState" aria-live="polite">…</span>
+            <button id="injectRun" type="button">TEST</button>
+          </div>
+          <p class="note cell wide">Runs only on the TikTok Studio upload page, and only on this PC. 120 / 60 FPS renders need the RawFrame app open; Patch and Direct work without it.</p>
+        </div>
+      </details>
     </section>
-
-    <p class="note" id="modeNote" hidden></p>
 
     <div class="jobs">
       <article class="job" id="jobTab" data-tone="idle">
         <div class="job-top"><b>This tab</b><button class="job-stop" id="tabAction" type="button" hidden>Reload</button><span class="state mono" id="tabState">Checking</span></div>
         <div class="bar"><i></i></div>
         <p class="detail" id="tabDetail">Checking this tab…</p>
+        <div class="hooks-strip mono" id="hooksStrip" hidden>
+          <span id="hkRewrite" data-ok="false"><i></i>JSON rewrite</span>
+          <span id="hkUrl" data-ok="false"><i></i>ObjectURL</span>
+          <span id="hkInput" data-ok="false"><i></i>File input</span>
+        </div>
       </article>
       <article class="job" id="jobApp" data-tone="idle">
         <div class="job-top"><b>Desktop app</b><span class="state mono" id="appState">Checking</span></div>
@@ -87,7 +98,6 @@
       <button id="goDownload" type="button">Download a video</button>
       <button id="goStats" type="button">Account stats</button>
     </nav>
-    <p class="note">Runs only on the TikTok Studio upload page, and only on this PC. 120 / 60 FPS renders need the RawFrame app open; Patch and Direct work without it.</p>
   </main>
 
   <!-- ───────────── upload ───────────── -->

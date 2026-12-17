@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check Python syntax
+        run: python -m py_compile app/errors.py app/media.py app/mp4patch.py app/service.py app/RawFrame.pyw
+
+      - name: Run Extension & Contract Node tests
+        run: node --test tests/contract.test.mjs tests/method.test.mjs tests/background.test.mjs tests/patch_proof.test.mjs tests/worker.test.mjs
+
+      - name: Run MP4 Parser Parity tests
+        run: node tests/mp4_parity.mjs

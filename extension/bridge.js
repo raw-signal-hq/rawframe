@@ -28,6 +28,47 @@
   const MODEL = C.MODEL;
   const ENCODERS = C.ENCODERS;
   const NAME = C.FILE_NAME; // a plain Windows file name, no path
+  const MAX_BRIDGE_BYTES = 700 * 1024 * 1024; // 700 MB cap to prevent browser tab OOM
+  const STALL_MS = 30000; // abort a stalled video transfer after 30 s with no bytes
+
+  async function readBlobSafely(response, controller) {
+    const lengthHeader = Number(response.headers && response.headers.get("content-length"));
+    if (Number.isFinite(lengthHeader) && lengthHeader > MAX_BRIDGE_BYTES) {
+      try { await response.body?.cancel(); } catch (_) {}
+      return { ok: false, status: 413, body: { error: "FILE_TOO_LARGE", size: lengthHeader } };
+    }
+    if (!response.body || typeof response.body.getReader !== "function") {
+      const blob = await response.blob();
+      if (blob.size > MAX_BRIDGE_BYTES) return { ok: false, status: 413, body: { error: "FILE_TOO_LARGE", size: blob.size } };
+      return { ok: true, status: response.status, blob };
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    let timer = 0;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(new DOMException("Transfer stalled", "TimeoutError")), STALL_MS);
+    };
+    try {
+      arm();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        arm();
+        total += value.byteLength;
+        if (total > MAX_BRIDGE_BYTES) {
+          try { await reader.cancel(); } catch (_) {}
+          return { ok: false, status: 413, body: { error: "FILE_TOO_LARGE", size: total } };
+        }
+        chunks.push(value);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    const type = (response.headers && response.headers.get("content-type")) || "video/mp4";
+    return { ok: true, status: response.status, blob: new Blob(chunks, { type }) };
+  }
 
   // true only when the key in the address was registered by the content script; claimed once
   const trusted = (async () => {
@@ -83,14 +124,20 @@
       return { ok: response.ok, status: response.status, body: await response.json().catch(() => null) };
     }
     if (request.op === "jobFile" && ID.test(request.id)) {
-      const response = await fetch(`${APP}/jobs/${request.id}/file`, { cache: "no-store" });
-      if (response.ok) return { ok: true, status: response.status, blob: await response.blob() };
+      const controller = new AbortController();
+      const response = await fetch(`${APP}/jobs/${request.id}/file`, { cache: "no-store", signal: controller.signal });
+      if (response.ok) return readBlobSafely(response, controller);
       return { ok: false, status: response.status, body: await response.json().catch(() => null) };
     }
     // one clip out of the app's own output folder (the popup's Upload button)
     if (request.op === "clip" && typeof request.name === "string" && NAME.test(request.name)) {
-      const response = await fetch(`${APP}/clip?name=${encodeURIComponent(request.name)}`, { method: "POST", cache: "no-store" });
-      if (response.ok) return { ok: true, status: response.status, blob: await response.blob() };
+      const controller = new AbortController();
+      const response = await fetch(`${APP}/clip?name=${encodeURIComponent(request.name)}`, {
+        method: "POST",
+        cache: "no-store",
+        signal: controller.signal
+      });
+      if (response.ok) return readBlobSafely(response, controller);
       return { ok: false, status: response.status, body: await response.json().catch(() => null) };
     }
     throw new Error("bad request");

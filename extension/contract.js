@@ -44,7 +44,7 @@
 
     /* ---- everything kept in chrome.storage.local, with its value before the user changes it ---- */
     SETTINGS: {
-      enabled: false,
+      enabled: true,
       mode: "patch", // what content.js runs: "patch" | "gpu" | "direct"
       baseMode: "patch", // the app's target kept under Direct: "patch" | "gpu"
       gpuFps: 120, // 120 | 60

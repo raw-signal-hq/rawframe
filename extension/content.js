@@ -663,6 +663,7 @@
     VERIFY_FAILED: "The render did not pass the app's check",
     UNKNOWN_JOB: "The app no longer knows this render",
     CANCELLED: "Render was cancelled in the app",
+    FILE_TOO_LARGE: "Render is too large for browser transfer — upload it from the RawFrame folder",
     NETWORK_ERROR: "Lost connection to the app"
   };
   const STAGE_TEXT = {
@@ -948,7 +949,8 @@
     } catch (_) {
       throw enhancerError("NETWORK_ERROR");
     }
-    if (!reply.ok || !(reply.blob instanceof Blob) || !reply.blob.size) throw enhancerError("NETWORK_ERROR");
+    if (!reply.ok) throw enhancerError(reply.body && reply.body.error, reply.status);
+    if (!(reply.blob instanceof Blob) || !reply.blob.size) throw enhancerError("NETWORK_ERROR");
     return reply.blob;
   }
 
@@ -1180,7 +1182,11 @@
     try {
       const reply = await watched({ op: "clip", name });
       if (!reply.ok || !(reply.blob instanceof Blob)) {
-        return { ok: false, error: reply.status === 404 ? "NO_CLIP" : reply.status === 403 ? "OLD_APP" : "APP_ERROR" };
+        return {
+          ok: false,
+          error:
+            reply.status === 413 ? "FILE_TOO_LARGE" : reply.status === 404 ? "NO_CLIP" : reply.status === 403 ? "OLD_APP" : "APP_ERROR"
+        };
       }
       file = new File([reply.blob], name, { type: "video/mp4", lastModified: Date.now() });
     } catch (_) {
@@ -1556,6 +1562,11 @@
 
   chrome.storage.local.get(DEFAULTS, (stored) => {
     Object.assign(settings, stored);
+    // Auto-enable on TikTok Studio Upload so it activates automatically when visiting the upload page.
+    if (onUploadPage() && !settings.enabled) {
+      settings.enabled = true;
+      if (alive()) chrome.storage.local.set({ enabled: true });
+    }
     pushState();
     refresh();
   });
