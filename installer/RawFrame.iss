@@ -1,5 +1,5 @@
 #define AppName "RawFrame"
-#define AppVersion "2.5.1"
+#define AppVersion "2.5.2"
 #define AppPublisher "Raw Signal"
 #define AppURL "https://github.com/raw-signal-hq/rawframe"
 

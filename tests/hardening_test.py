@@ -130,6 +130,60 @@ try:
     # 8. Job object handle initializes cleanly on Windows
     if os.name == "nt":
         check("service: Windows Job Object initializes", service._init_job_object() is not None)
+
+    # 9. First-run tools_setup security & extraction
+    import zipfile
+    import tools_setup
+
+    try:
+        tools_setup._validate_url("http://github.com/test.zip")
+        check("tools_setup: blocks non-HTTPS URL", False)
+    except ValueError:
+        check("tools_setup: blocks non-HTTPS URL", True)
+
+    try:
+        tools_setup._validate_url("https://evil.example.com/ffmpeg.zip")
+        check("tools_setup: blocks untrusted host", False)
+    except ValueError:
+        check("tools_setup: blocks untrusted host", True)
+
+    try:
+        tools_setup._validate_url(tools_setup.FFMPEG_URL)
+        tools_setup._validate_url(tools_setup.RIFE_URL)
+        check("tools_setup: allows official FFmpeg and RIFE URLs", True)
+    except ValueError as e:
+        check("tools_setup: allows official FFmpeg and RIFE URLs", False, str(e))
+
+    ff_zip = tmp / "fake_ffmpeg.zip"
+    with zipfile.ZipFile(ff_zip, "w") as zf:
+        zf.writestr("ffmpeg-7.1/bin/ffmpeg.exe", b"MZffmpeg")
+        zf.writestr("ffmpeg-7.1/bin/ffprobe.exe", b"MZffprobe")
+        zf.writestr("ffmpeg-7.1/README.txt", b"ignored")
+    ff_dest = tools_setup.extract_ffmpeg_zip(ff_zip, tmp / "tools" / "ffmpeg")
+    check("tools_setup: extracts ffmpeg.exe & ffprobe.exe only",
+          (ff_dest / "ffmpeg.exe").is_file() and (ff_dest / "ffprobe.exe").is_file() and not (ff_dest / "README.txt").exists())
+
+    rife_zip = tmp / "fake_rife.zip"
+    with zipfile.ZipFile(rife_zip, "w") as zf:
+        zf.writestr("rife-20221029/rife-ncnn-vulkan.exe", b"MZrife")
+        zf.writestr("rife-20221029/vcomp140.dll", b"MZdll")
+        zf.writestr("rife-20221029/rife-v4.6/flownet.bin", b"model")
+        zf.writestr("rife-20221029/rife-v2.4/flownet.bin", b"oldmodel")
+    rife_dest = tools_setup.extract_rife_zip(rife_zip, tmp / "tools" / "rife")
+    check("tools_setup: extracts rife exe, dll, and v4 models while skipping v2",
+          (rife_dest / "rife-ncnn-vulkan.exe").is_file()
+          and (rife_dest / "rife-v4.6" / "flownet.bin").is_file()
+          and not (rife_dest / "rife-v2.4").exists())
+
+    evil_zip = tmp / "zipslip.zip"
+    with zipfile.ZipFile(evil_zip, "w") as zf:
+        zf.writestr("rife-x/../../pwned.exe", b"bad")
+        zf.writestr("rife-x/rife-ncnn-vulkan.exe", b"MZrife")
+    try:
+        tools_setup.extract_rife_zip(evil_zip, tmp / "tools" / "rife_evil")
+        check("tools_setup: blocks zip-slip traversal", False)
+    except ValueError:
+        check("tools_setup: blocks zip-slip traversal", True)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

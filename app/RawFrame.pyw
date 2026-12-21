@@ -23,6 +23,7 @@ from tkinter import filedialog, messagebox
 
 import preview
 import service
+import tools_setup
 import updater
 
 HERE = Path(__file__).resolve().parent
@@ -923,6 +924,11 @@ def main():
                               TITLE, 0x10024) != 6:  # MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND; 6 = Yes
             return 0
         stop_windowless_server()
+    missing = tools_setup.missing_tools(HERE)
+    if missing:
+        if not tools_setup.run_setup_dialog(missing, icon_path=ASSET_DIR / "rawframe.ico"):
+            return 1
+        service.refresh_tools()
     server, problem = service.open_server()
     if not server:
         service.log.error(problem)

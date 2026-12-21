@@ -61,24 +61,22 @@ from errors import EnhanceError
 from media import NO_WINDOW, SD_TAGS, STANDARD_RATES, colour_of, is_vfr, nominal_rate, probe, ratio  # noqa: F401
 from mp4patch import (CORE_CONTAINERS, CORE_MEDIA, coremedia_names, patch_coremedia, patch_fault,  # noqa: F401
                       patch_position, patch_tkhd, tkhd_patch_offset, tkhd_value)
+import tools_setup
 import trt_pipe
 
 # Where rife-ncnn-vulkan lives. Set RAWFRAME_RIFE_DIR to use another copy.
 HERE = Path(__file__).resolve().parent
+tools_setup.ensure_ffmpeg_on_path(HERE)
 
 
 def _find_rife_dir():
+    found = tools_setup.find_rife_dir(HERE)
+    if found is not None:
+        return found
     env = os.environ.get("RAWFRAME_RIFE_DIR")
     if env:
         return Path(env)
-    for candidate in (
-        HERE / "tools" / "rife",
-        Path(r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20250112-windows"),
-        Path(r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20221029-windows"),
-    ):
-        if (candidate / "rife-ncnn-vulkan.exe").is_file():
-            return candidate
-    return Path(r"C:\Users\vlxr-\Tools\rife-ncnn-vulkan-20221029-windows")
+    return tools_setup.rife_install_dir()
 
 
 RIFE_DIR = _find_rife_dir()
@@ -86,7 +84,17 @@ RIFE = RIFE_DIR / "rife-ncnn-vulkan.exe"
 PREFERRED_MODELS = ("rife-v4.26", "rife-v4.25", "rife-v4.25-lite", "rife-v4.6")
 DEFAULT_MODEL = "rife-v4.25" if (RIFE_DIR / "rife-v4.25").is_dir() else "rife-v4.6"
 
-VERSION = "2.5.1"
+
+def refresh_tools():
+    """Re-detect FFmpeg PATH and RIFE directory after first-run setup."""
+    global RIFE_DIR, RIFE, DEFAULT_MODEL, _DETECTED_ENCODERS
+    tools_setup.ensure_ffmpeg_on_path(HERE)
+    RIFE_DIR = _find_rife_dir()
+    RIFE = RIFE_DIR / "rife-ncnn-vulkan.exe"
+    DEFAULT_MODEL = "rife-v4.25" if (RIFE_DIR / "rife-v4.25").is_dir() else "rife-v4.6"
+    _DETECTED_ENCODERS = None
+
+VERSION = "2.5.2"
 # Where the app saves what it enhanced; the extension's Upload button lists this folder.
 OUTPUT_DIR = Path(os.environ.get("RAWFRAME_OUTPUT_DIR") or Path.home() / "Videos" / "RawFrame")
 CLIP_TYPES = {".mp4", ".mov", ".m4v"}
@@ -1462,6 +1470,9 @@ def port_owner():
 def open_server():
     """Bind the server. Returns (server, None), or (None, reason) when it cannot start."""
     global GPU_NAME
+    tools_setup.ensure_ffmpeg_on_path(HERE)
+    if tools_setup.find_ffmpeg(HERE) == (None, None):
+        return None, "ffmpeg/ffprobe not found in PATH or RawFrame tools folder"
     if not RIFE.exists():
         return None, f"rife not found at {RIFE}"
     owner = port_owner()
