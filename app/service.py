@@ -106,11 +106,14 @@ DEFAULT_CQ = 19
 MIN_CQ, MAX_CQ = 14, 28
 ENCODERS = ("h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "h264_qsv", "hevc_qsv", "libx264")
 PRESETS = {
-    "clean": {"fps": "120", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 19, "enhance": 0},
-    "sharp": {"fps": "120", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 18, "enhance": 1},
-    "fast": {"fps": "60", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 20, "enhance": 0},
-    "patch": {"fps": "patch", "enhance": 0},
+    "clean": {"fps": "120", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 19, "enhance": 0, "upscale": 0, "look": "none"},
+    "tiktok": {"fps": "120", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 18, "enhance": 1, "upscale": 0, "look": "tiktok"},
+    "4k": {"fps": "120", "model": "rife-v4.25", "encoder": "hevc_nvenc", "cq": 18, "enhance": 1, "upscale": 2, "look": "none"},
+    "sharp": {"fps": "120", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 18, "enhance": 1, "upscale": 0, "look": "none"},
+    "fast": {"fps": "60", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 20, "enhance": 0, "upscale": 0, "look": "none"},
+    "patch": {"fps": "patch", "enhance": 0, "upscale": 0, "look": "none"},
 }
+LOOKS = ("none", "tiktok")
 _DETECTED_ENCODERS = None
 _JOB_OBJECT = None
 MIN_FREE_BYTES = 512 * 1024 * 1024  # 512 MB safety floor before uploads/renders
@@ -537,6 +540,8 @@ def options():
             "cq": {"min": MIN_CQ, "max": MAX_CQ, "default": DEFAULT_CQ},
             "coremedia": {"values": [0, 1], "default": 0},
             "enhance": {"values": [0, 1], "default": 0},
+            "upscale": {"values": [0, 2], "default": 0, "available": trt_pipe.find_upscale_model() is not None},
+            "looks": list(LOOKS),
             "backend": active_backend(),
             "presets": PRESETS,
             "current": current, "updated": at}
@@ -545,7 +550,7 @@ def options():
 # The one set of options the app's window and the extension's popup both show and change.
 OPTIONS_LOCK = threading.Lock()
 OPTION_DEFAULTS = {"fps": "120", "model": DEFAULT_MODEL, "encoder": "h264_nvenc", "cq": DEFAULT_CQ,
-                   "coremedia": 0, "enhance": 0}
+                   "coremedia": 0, "enhance": 0, "upscale": 0, "look": "none"}
 OPTIONS = dict(OPTION_DEFAULTS)
 OPTIONS_AT = 0  # when they were last changed, ms since 1970; the newer side wins when two disagree
 
@@ -591,6 +596,15 @@ def clean_options(raw, base):
         out["enhance"] = enh
     elif str(enh) in ("0", "1"):
         out["enhance"] = int(enh)
+    up = raw.get("upscale")
+    if isinstance(up, bool):
+        out["upscale"] = 2 if up else 0
+    elif up in (0, 2):
+        out["upscale"] = up
+    elif str(up) in ("0", "2"):
+        out["upscale"] = int(up)
+    if str(raw.get("look")) in LOOKS:
+        out["look"] = str(raw["look"])
     return out
 
 
@@ -703,7 +717,7 @@ def audio_args(info):
 
 
 def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFAULT_CQ,
-            enhance_clarity=False, force_vulkan=False):
+            enhance_clarity=False, upscale=False, look="none", force_vulkan=False):
     """Run the chain on src (read only) and write dst. Returns the verification facts."""
     src, dst, work = Path(src), Path(dst), Path(work)
     info = probe(src, timing=True)
@@ -715,19 +729,23 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
     backend_used = "encode"
     t_render_start = time.time()
     cas_filter = ",cas=strength=0.35" if enhance_clarity else ""
+    look_filter = ",eq=brightness=0.015:contrast=1.06:saturation=1.10" if look == "tiktok" else ""
+    nvdec = ["-hwaccel", "cuda"] if encoder.endswith("_nvenc") and info["width"] >= 160 else []
     model_name = resolve_model(model).name
-    log.info("[%s] source %dx%d @ %.3f fps (r_frame_rate %s, avg %s%s), %d frames, audio=%s %s Hz -> %d fps (model=%s, enc=%s, enhance=%s)",
+    out_w_est = min(3840, info["width"] * 2) if upscale and max(info["width"], info["height"]) <= 1920 else info["width"]
+    out_h_est = min(3840, info["height"] * 2) if upscale and max(info["width"], info["height"]) <= 1920 else info["height"]
+    log.info("[%s] source %dx%d @ %.3f fps (r_frame_rate %s, avg %s%s), %d frames, audio=%s %s Hz -> %d fps (model=%s, enc=%s, enhance=%s, upscale=%s, look=%s)",
              job.id, info["width"], info["height"], info["fps"], info["rate"], info["avg_rate"],
              ", variable" if info["vfr"] else "", info["frames"], info["audio_codec"], info["audio_rate"], target,
-             model_name, encoder, bool(enhance_clarity))
+             model_name, encoder, bool(enhance_clarity), bool(upscale), look)
 
     if info["fps"] >= target:
         # Already at or above the target rate: no interpolation, HQ re-encode only. Both streams come
         # from the one input, so their timing stays as it is; -r makes a variable rate constant.
         expected = info["duration"]
         vf = (f"{even}:in_color_matrix={colour['matrix']}:out_color_matrix=bt709:out_range=tv"
-              f":flags=lanczos+accurate_rnd+full_chroma_int{cas_filter},{OUT_STAMP}")
-        cmd = ["ffmpeg", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", *sound,
+              f":flags=lanczos+accurate_rnd+full_chroma_int{look_filter}{cas_filter},{OUT_STAMP}")
+        cmd = ["ffmpeg", "-y", *nvdec, "-i", src, "-map", "0:v:0", "-map", "0:a:0?", *sound,
                "-vf", vf, "-r", str(target), "-fps_mode", "cfr",
                *encoder_args(info["width"], info["height"], encoder, cq, target),
                *OUT_COLOUR, dst]
@@ -741,9 +759,10 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
             try:
                 trt_pipe.render_trt(
                     src=src, dst=dst, target_fps=target, info=info,
-                    encoder_flags=encoder_args(info["width"], info["height"], encoder, cq, target),
+                    encoder_flags=encoder_args(out_w_est, out_h_est, encoder, cq, target),
                     out_colour=OUT_COLOUR, sound=sound, job=job, work=work,
                     model_name=model_name, enhance=bool(enhance_clarity),
+                    upscale=bool(upscale), look=look,
                     check_cancel=check_cancel, attach_proc=attach_proc, stall_seconds=STALL,
                 )
                 backend_used = "trt"
@@ -768,11 +787,11 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
             log.info("[%s] source frames as %s", job.id, "lossless PNG" if ext == ".png" else "JPEG q1 (long clip)")
             frames_img = ["-fps_mode", "passthrough", "-start_number", "0", *quality, din / f"%08d{ext}"]
             if info["vfr"]:
-                extract = ["ffmpeg", "-y", "-i", src, "-filter_complex",
+                extract = ["ffmpeg", "-y", *nvdec, "-i", src, "-filter_complex",
                            f"[0:v:0]fps={info['fps_text']},split[p][s];[p]{to_rgb}[png];[s]{SCENE_FILTER}[scene]",
                            "-map", "[png]", *frames_img, "-map", "[scene]", "-fps_mode", "passthrough", "-f", "null", "-"]
             else:
-                extract = ["ffmpeg", "-y", "-i", src, "-map", "0:v:0", "-vf", to_rgb, *frames_img,
+                extract = ["ffmpeg", "-y", *nvdec, "-i", src, "-map", "0:v:0", "-vf", to_rgb, *frames_img,
                            "-map", "0:v:0", "-vf", SCENE_FILTER, "-fps_mode", "passthrough", "-f", "null", "-"]
             run_stage(job, "extract", extract, info["frames"], lambda: count_frames(din, ext), work / "extract.log", din)
             frames = count_frames(din, ext)  # the real frame count; nb_frames can be missing or stale
@@ -802,7 +821,7 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
                     cmd += ["-itsoffset", f"{-info['video_start']:.6f}"]
                 cmd += ["-i", src, "-map", "0:v", "-map", "1:a:0?", *sound]
             vf = (f"{even}:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv"
-                  f":flags=lanczos+accurate_rnd+full_chroma_int{cas_filter},{OUT_STAMP}")
+                  f":flags=lanczos+accurate_rnd+full_chroma_int{look_filter}{cas_filter},{OUT_STAMP}")
             cmd += ["-vf", vf, *encoder_args(info["width"], info["height"], encoder, cq, target), *OUT_COLOUR, dst]
             run_stage(job, "encode", cmd, got, lambda: ffmpeg_frame(work / "encode.log"), work / "encode.log")
 
@@ -826,6 +845,7 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
         "colour": out["tags"]["space"], "colour_range": out["tags"]["range"],
         "vfr_source": info["vfr"], "cuts": len(cuts),
         "backend": backend_used, "enhance": bool(enhance_clarity),
+        "upscale": 2 if upscale else 0, "look": look,
         "elapsed_s": round(elapsed, 2), "render_fps": round(out["frames"] / elapsed, 1),
     }
     log.info("[%s] output %s", job.id, json.dumps(result))
@@ -899,7 +919,9 @@ def submit(src, name, spec, source="app", keep=None, job_id=None):
     job.spec = {"src": str(src), "fps": str(spec["fps"]), "model": spec.get("model"),
                 "encoder": spec.get("encoder") or "h264_nvenc", "cq": spec.get("cq", DEFAULT_CQ),
                 "coremedia": int(spec.get("coremedia") or 0),
-                "enhance": int(spec.get("enhance") or 0)}
+                "enhance": int(spec.get("enhance") or 0),
+                "upscale": int(spec.get("upscale") or 0),
+                "look": str(spec.get("look") or "none")}
     job.keep = keep
     job.update("queued", None, "waiting" if job.spec["fps"] == "patch" else "waiting for the GPU")
     with QUEUE_LOCK:
@@ -962,7 +984,9 @@ def run_job(job):
             out = work / "output.mp4"
             result = enhance(src, out, int(spec["fps"]), job, work, model=spec["model"],
                              encoder=spec["encoder"], cq=spec["cq"],
-                             enhance_clarity=bool(spec.get("enhance")))
+                             enhance_clarity=bool(spec.get("enhance")),
+                             upscale=bool(spec.get("upscale")),
+                             look=str(spec.get("look") or "none"))
             check_cancel(job)
             job.update("verify", 10, "applying the RawFrame patch")
             target = output_path(stem, f"{spec['fps']}fps")
@@ -1220,8 +1244,15 @@ class Handler(BaseHTTPRequestHandler):
         enhance_flag = (query.get("enhance") or [str(current.get("enhance", 0))])[0]
         if enhance_flag not in ("0", "1"):
             return self.refuse(400, "BAD_REQUEST", "enhance must be 0 or 1.")
+        upscale_flag = (query.get("upscale") or [str(current.get("upscale", 0))])[0]
+        if upscale_flag not in ("0", "2"):
+            return self.refuse(400, "BAD_REQUEST", "upscale must be 0 or 2.")
+        look = (query.get("look") or [str(current.get("look", "none"))])[0]
+        if look not in LOOKS:
+            return self.refuse(400, "BAD_REQUEST", "look must be none or tiktok.")
         return {"fps": fps, "model": (query.get("model") or [current["model"]])[0] or None, "encoder": encoder,
-                "cq": cq, "coremedia": int(coremedia), "enhance": int(enhance_flag)}
+                "cq": cq, "coremedia": int(coremedia), "enhance": int(enhance_flag),
+                "upscale": int(upscale_flag), "look": look}
 
     def take_job(self, query, length, chunked, name, job_id=None):
         """Receive the request body as a new job's source and queue it. Returns the Job, or None after

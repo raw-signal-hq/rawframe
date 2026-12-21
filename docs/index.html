@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RawFrame — Local-First 60/120 FPS Video Engine</title>
+  <style>
+    :root { --bg:#121210; --card:#1b1b18; --well:#0c0c0a; --text:#e9e6dc; --sub:#8f8c80; --accent:#d7ff3e; --edge:#26261f; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 "Segoe UI",system-ui,sans-serif; }
+    .wrap { max-width:920px; margin:0 auto; padding:56px 24px 72px; }
+    .badge { display:inline-flex; align-items:center; gap:8px; background:var(--well); border:1px solid var(--edge); color:var(--accent); padding:6px 12px; border-radius:999px; font:600 12px Consolas,monospace; letter-spacing:.06em; }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--accent); box-shadow:0 0 10px var(--accent); }
+    h1 { font-size:clamp(38px,6vw,60px); line-height:1.05; margin:20px 0 14px; letter-spacing:-.02em; }
+    .lead { color:var(--sub); font-size:18px; max-width:640px; margin:0 0 28px; }
+    .cta { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:48px; }
+    .btn { display:inline-block; padding:12px 22px; border-radius:8px; font-weight:700; text-decoration:none; }
+    .btn.primary { background:var(--accent); color:#10120a; }
+    .btn.secondary { background:var(--card); color:var(--text); border:1px solid var(--edge); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+    .card { background:var(--card); border:1px solid var(--edge); border-radius:10px; padding:20px; }
+    .card h3 { margin:0 0 6px; font-size:16px; color:var(--accent); }
+    .card p { margin:0; color:var(--sub); font-size:14px; }
+    footer { margin-top:48px; padding-top:20px; border-top:1px solid var(--edge); color:var(--sub); font-size:13px; display:flex; gap:20px; flex-wrap:wrap; }
+    footer a { color:var(--text); text-decoration:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge"><i class="dot"></i>RAWFRAME · LOCAL-FIRST GPU ENGINE</span>
+    <h1>Crisp 120 FPS gameplay uploads.<br>Zero cloud.</h1>
+    <p class="lead">Zero-disk TensorRT RIFE interpolation, 2× AI upscaling, dark-gaming TikTok clarity, NVENC/AMF/QSV hardware encoding, and a verified TikTok Studio Chrome extension — running 100% on your PC.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/raw-signal-hq/rawframe/releases">Download Latest Release</a>
+      <a class="btn secondary" href="privacy.html">Privacy Policy</a>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Zero-Disk TensorRT</h3><p>Streams frames directly in memory through VapourSynth + RTX Tensor Cores — 0.0 MB temp SSD writes.</p></div>
+      <div class="card"><h3>2× AI Upscale + TikTok Look</h3><p>Built-in NomosUni SPAN upscaling, 16-bit deband, CAS sharpening, and anti-crush black floor lift.</p></div>
+      <div class="card"><h3>Multi-GPU Encoders</h3><p>Auto-detects NVENC (H.264 / H.265 / AV1), AMD AMF, and Intel QSV with mastering presets.</p></div>
+      <div class="card"><h3>Byte-Verified Extension</h3><p>Auto-activates only on TikTok Studio Upload, locked off everywhere else, with live 3-hook verification.</p></div>
+    </div>
+    <footer>
+      <span>© 2026 Raw Signal</span>
+      <a href="privacy.html">Privacy Policy</a>
+      <a href="https://github.com/raw-signal-hq/rawframe">GitHub</a>
+    </footer>
+  </div>
+</body>
+</html>

@@ -27,6 +27,27 @@ SUPPORTED_TRT_MODELS = {
     "rife-v4.6": "v4_6",
 }
 
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+UPSCALE_MODEL_NAME = "2x-NomosUni_span_multijpg.onnx"
+TIKTOK_SHADER_NAME = "tiktok_gaming.glsl"
+
+
+def find_upscale_model():
+    """Return path to the bundled 2x AI upscale ONNX model, or None."""
+    for candidate in (
+        ASSETS_DIR / "models" / UPSCALE_MODEL_NAME,
+        Path(os.environ.get("LOCALAPPDATA") or "") / "RawFrame" / "models" / UPSCALE_MODEL_NAME,
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def find_tiktok_shader():
+    """Return path to the bundled dark-gaming TikTok GLSL shader, or None."""
+    p = ASSETS_DIR / "shaders" / TIKTOK_SHADER_NAME
+    return p if p.is_file() else None
+
 _TRT_CACHE_LOCK = threading.Lock()
 _TRT_STATUS = None  # cached (available: bool, python_path: Path | None, detail: str)
 
@@ -118,8 +139,8 @@ def can_use_trt(model_name, src_fps, target_fps):
 
 
 def build_vs_script(src, work_dir, src_fps, target_fps, width, height, color_matrix,
-                    model_name="rife-v4.25", enhance=False, vfr=False, cache_dir=None,
-                    sc_threshold=0.12, num_streams=2, cas_strength=0.35):
+                    model_name="rife-v4.25", enhance=False, upscale=False, look="none",
+                    vfr=False, cache_dir=None, sc_threshold=0.12, num_streams=2, cas_strength=0.35):
     """Build a self-contained VapourSynth Y4M streaming script as Python source."""
     enum_name = SUPPORTED_TRT_MODELS.get(model_name, "v4_25")
     engine_dir = str(cache_dir or trt_cache_dir())
@@ -141,6 +162,10 @@ def build_vs_script(src, work_dir, src_fps, target_fps, width, height, color_mat
     in_matrix = matrix_map.get(str(color_matrix or "bt709").lower(), "709")
     # Use scale=0.5 for 4K+ UHD optical flow (faster & less ghosting on huge displacements)
     rife_scale = 0.5 if max(out_w, out_h) >= 2160 else 1.0
+    upscale_model = find_upscale_model() if upscale else None
+    do_upscale = bool(upscale and upscale_model and max(out_w, out_h) <= 1920)
+    shader_path = find_tiktok_shader() if look == "tiktok" else None
+    do_look = bool(look == "tiktok" and shader_path)
     lwi_path = str(Path(work_dir) / "src.lwi")
     ffindex_path = str(Path(work_dir) / "src.ffindex")
 
@@ -155,6 +180,10 @@ def build_vs_script(src, work_dir, src_fps, target_fps, width, height, color_mat
         "in_matrix": in_matrix,
         "rife_scale": rife_scale,
         "enhance": bool(enhance),
+        "upscale": do_upscale,
+        "upscale_model": str(upscale_model) if upscale_model else "",
+        "look": "tiktok" if do_look else "none",
+        "shader_path": str(shader_path) if shader_path else "",
         "cas_strength": float(cas_strength),
         "vfr": bool(vfr),
         "fps_num": fps_in.numerator,
@@ -176,10 +205,13 @@ core.max_cache_size = 2048
 def open_source(path):
     extra = {{"fpsnum": CFG["fps_num"], "fpsden": CFG["fps_den"]}} if CFG["vfr"] else {{}}
     if hasattr(core, "lsmas"):
-        try:
-            return core.lsmas.LWLibavSource(path, cachefile=CFG["lwi"], **extra)
-        except Exception as e:
-            print(f"WARN: lsmas failed ({{e}}), trying ffms2", file=sys.stderr, flush=True)
+        # Prefer NVDEC/CUDA hardware decoding (prefer_hw=3), fall back automatically to CPU
+        for hw in (3, 0):
+            try:
+                return core.lsmas.LWLibavSource(path, cachefile=CFG["lwi"], prefer_hw=hw, **extra)
+            except Exception as e:
+                if hw == 0:
+                    print(f"WARN: lsmas failed ({{e}}), trying ffms2", file=sys.stderr, flush=True)
     if hasattr(core, "ffms2"):
         return core.ffms2.Source(path, cachefile=CFG["ffindex"], **extra)
     raise RuntimeError("No VapourSynth source plugin (lsmas/ffms2) available")
@@ -205,10 +237,46 @@ if hasattr(core, "misc") and hasattr(core.misc, "SCDetect"):
 # Convert cleanly to RGBS (32-bit float RGB) for vsmlrt.RIFE
 rgb = core.resize.Lanczos(clip, format=vs.RGBS, matrix_in_s=CFG["in_matrix"], range_in_s="limited")
 
+# Optional 2x AI upscaling (2x-NomosUni SPAN on TensorRT FP16) BEFORE interpolation so we run half as many frames
+if CFG["upscale"] and CFG["upscale_model"]:
+    sr_backend = vsmlrt.Backend.TRT(
+        fp16=True,
+        device_id=0,
+        num_streams=1,
+        engine_folder=CFG["engine_dir"],
+        static_shape=True,
+        builder_optimization_level=3,
+        log=False,
+    )
+    use_tiles = max(rgb.width, rgb.height) > 720
+    rgb = vsmlrt.inference(
+        rgb,
+        network_path=CFG["upscale_model"],
+        tilesize=(640, 640) if use_tiles else None,
+        overlap=(16, 16) if use_tiles else (0, 0),
+        backend=sr_backend,
+    )
+    # Clamp maximum output edge to 3840 (4K UHD) while preserving aspect ratio
+    if max(rgb.width, rgb.height) > 3840:
+        scale_f = 3840.0 / max(rgb.width, rgb.height)
+        nw = max(2, int(round(rgb.width * scale_f / 2)) * 2)
+        nh = max(2, int(round(rgb.height * scale_f / 2)) * 2)
+        rgb = core.resize.Lanczos(rgb, width=nw, height=nh)
+
+# Optional dark-gaming TikTok look shader (lifted blacks + local clarity + OLED contrast)
+if CFG["look"] == "tiktok" and CFG["shader_path"] and hasattr(core, "placebo"):
+    try:
+        sh_in = core.resize.Lanczos(rgb, format=vs.YUV420P16, matrix_s="709", range_s="limited")
+        sh_out = core.placebo.Shader(sh_in, shader=CFG["shader_path"])
+        rgb = core.resize.Lanczos(sh_out, format=vs.RGBS, matrix_in_s="709", range_in_s="limited")
+    except Exception as e:
+        print(f"WARN: TikTok shader skipped ({{e}})", file=sys.stderr, flush=True)
+
 # vsmlrt.RIFEMerge requires dimensions divisible by 32 (64 covers scale=0.5 / v4.25 cleanly).
 # Pad bottom/right with edge-replicated pixels, then crop back to exact original size after RIFE.
 orig_w, orig_h = rgb.width, rgb.height
-pad_align = 64 if CFG["rife_scale"] < 1.0 else 32
+rife_scale_eff = 0.5 if max(orig_w, orig_h) >= 2160 else CFG["rife_scale"]
+pad_align = 64 if rife_scale_eff < 1.0 else 32
 pad_r = (pad_align - (orig_w % pad_align)) % pad_align
 pad_b = (pad_align - (orig_h % pad_align)) % pad_align
 if pad_r or pad_b:
@@ -232,7 +300,7 @@ backend = vsmlrt.Backend.TRT(
 interp = vsmlrt.RIFE(
     rgb,
     multi={multi_expr},
-    scale=CFG["rife_scale"],
+    scale=rife_scale_eff,
     model=model_enum,
     backend=backend,
     ensemble=False,
@@ -294,8 +362,8 @@ def _kill_proc(proc):
 
 
 def render_trt(src, dst, target_fps, info, encoder_flags, out_colour, sound, job, work,
-               model_name="rife-v4.25", enhance=False, check_cancel=None, attach_proc=None,
-               stall_seconds=300):
+               model_name="rife-v4.25", enhance=False, upscale=False, look="none",
+               check_cancel=None, attach_proc=None, stall_seconds=300):
     """Run zero-disk VapourSynth TRT -> FFmpeg Y4M pipe. Returns dict with cuts/total/elapsed."""
     avail, vs_py, detail = trt_probe()
     if not avail or not vs_py:
@@ -316,6 +384,8 @@ def render_trt(src, dst, target_fps, info, encoder_flags, out_colour, sound, job
         color_matrix=info["colour"]["matrix"],
         model_name=model_name,
         enhance=enhance,
+        upscale=upscale,
+        look=look,
         vfr=info["vfr"],
     )
     script_path.write_text(script, encoding="utf-8")

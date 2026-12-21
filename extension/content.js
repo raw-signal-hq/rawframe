@@ -23,7 +23,7 @@
   // changes them. Every option a render is asked for with (renderParams) has to be among them:
   // one that is missing here never arrives, whatever the popup shows.
   const DEFAULTS = Object.fromEntries(
-    ["enabled", "mode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuEnhance", "gpuFallback", "badge", "badgeMin"].map((key) => [key, C.SETTINGS[key]])
+    ["enabled", "mode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuEnhance", "gpuUpscale", "gpuLook", "gpuFallback", "badge", "badgeMin"].map((key) => [key, C.SETTINGS[key]])
   );
   // The only page RawFrame acts on (hooks.js carries the same test).
   const UPLOAD_PATH = C.UPLOAD_PATH;
@@ -702,6 +702,8 @@
     if (cq >= C.CQ.min && cq <= C.CQ.max) params.cq = String(cq);
     params.coremedia = settings.gpuCoreMedia ? "1" : "0";
     params.enhance = settings.gpuEnhance ? "1" : "0";
+    params.upscale = settings.gpuUpscale ? "2" : "0";
+    params.look = settings.gpuLook === "tiktok" ? "tiktok" : "none";
     return params;
   }
 

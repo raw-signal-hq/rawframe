@@ -151,8 +151,8 @@ function render() {
   if (advSum) {
     const shortModel = String(model || "").replace(/^rife-/, "");
     const encLabel = ENCODER_LABEL[settings.gpuEncoder] || settings.gpuEncoder;
-    const enhTag = settings.gpuEnhance ? "  ·  +Clarity" : "";
-    advSum.textContent = `${shortModel}  ·  ${encLabel}  ·  CQ ${settings.gpuCq}${enhTag}`;
+    const tags = [settings.gpuEnhance ? "+Clarity" : "", settings.gpuUpscale ? "2×AI" : "", settings.gpuLook === "tiktok" ? "TikTok" : ""].filter(Boolean);
+    advSum.textContent = `${shortModel}  ·  ${encLabel}  ·  CQ ${settings.gpuCq}${tags.length ? "  ·  " + tags.join(" ") : ""}`;
   }
   fillSeg(
     $("optModel"),
@@ -181,6 +181,8 @@ function render() {
     $("cqCap").textContent = `Quality  ·  CQ ${settings.gpuCq}  (lower = better)`;
   }
   fillSeg($("optEnhance"), ON_OFF, settings.gpuEnhance, (value) => saveShared({ gpuEnhance: value }));
+  fillSeg($("optUpscale"), [{ value: false, label: "OFF" }, { value: true, label: "2× AI" }], Boolean(settings.gpuUpscale), (value) => saveShared({ gpuUpscale: value }));
+  fillSeg($("optLook"), [{ value: "none", label: "OFF" }, { value: "tiktok", label: "PRO" }], settings.gpuLook === "tiktok" ? "tiktok" : "none", (value) => saveShared({ gpuLook: value }));
   fillSeg($("optCoreMedia"), ON_OFF, settings.gpuCoreMedia, (value) => saveShared({ gpuCoreMedia: value }));
   $("coreMediaCap").textContent = engine.coremedia ? "Apple handler names  ·  iPhone-style" : "Apple handler names  ·  not offered by this app";
   $("optCoreMedia").dataset.off = String(!engine.coremedia);

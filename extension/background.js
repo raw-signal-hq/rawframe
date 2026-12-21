@@ -249,7 +249,7 @@ chrome.tabs.onRemoved.addListener(guarded("tab closed", (tabId) => chrome.storag
 
 const APP = C.APP;
 // the settings that are shared with the app, with their values before anything is chosen
-const SHARED = ["mode", "baseMode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuEnhance", "optionsAt"];
+const SHARED = ["mode", "baseMode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuEnhance", "gpuUpscale", "gpuLook", "optionsAt"];
 const OPTION_DEFAULTS = Object.fromEntries(SHARED.map((key) => [key, C.SETTINGS[key]]));
 
 /** The extension's settings as the app names them. Direct is the popup's own; under it the app keeps the last target. */
@@ -261,7 +261,9 @@ function toApp(local) {
     encoder: local.gpuEncoder,
     cq: local.gpuCq,
     coremedia: local.gpuCoreMedia ? 1 : 0,
-    enhance: local.gpuEnhance ? 1 : 0
+    enhance: local.gpuEnhance ? 1 : 0,
+    upscale: local.gpuUpscale ? 2 : 0,
+    look: local.gpuLook === "tiktok" ? "tiktok" : "none"
   };
 }
 
@@ -274,6 +276,8 @@ function fromApp(theirs, local, at) {
     gpuCq: theirs.cq,
     gpuCoreMedia: Boolean(theirs.coremedia),
     gpuEnhance: Boolean(theirs.enhance),
+    gpuUpscale: Number(theirs.upscale) === 2,
+    gpuLook: theirs.look === "tiktok" ? "tiktok" : "none",
     optionsAt: at
   };
   if (gpu) out.gpuFps = Number(theirs.fps);
@@ -284,29 +288,44 @@ function fromApp(theirs, local, at) {
 const sameOptions = (mine, theirs) =>
   mine.fps === theirs.fps && (!mine.model || mine.model === theirs.model) && mine.encoder === theirs.encoder &&
   mine.cq === theirs.cq && Boolean(mine.coremedia) === Boolean(theirs.coremedia) &&
-  Boolean(mine.enhance) === Boolean(theirs.enhance);
+  Boolean(mine.enhance) === Boolean(theirs.enhance) &&
+  (Number(mine.upscale) === 2) === (Number(theirs.upscale) === 2) &&
+  (mine.look || "none") === (theirs.look || "none");
 
 /**
  * What an answer of the app's /options holds, or null when it is not what this extension knows:
- * only these six choices, each one checked, ever go from the app into the extension's storage.
- * (Older apps omit coremedia/enhance: both default to "off".)
+ * only these choices, each one checked, ever go from the app into the extension's storage.
+ * (Older apps omit coremedia/enhance/upscale/look: they default cleanly to off.)
  */
 function appOptions(answer) {
   const now = answer && answer.current;
   if (!now || typeof now !== "object" || Array.isArray(now)) return null;
   const core = now.coremedia === undefined ? 0 : now.coremedia;
   const enh = now.enhance === undefined ? 0 : now.enhance;
+  const up = now.upscale === undefined ? 0 : now.upscale;
+  const look = now.look === undefined ? "none" : now.look;
   const known =
     (now.fps === "patch" || C.FPS.map(String).includes(now.fps)) &&
     typeof now.model === "string" && C.MODEL.test(now.model) &&
     C.ENCODERS.includes(now.encoder) &&
     Number.isInteger(now.cq) && now.cq >= C.CQ.min && now.cq <= C.CQ.max &&
     [0, 1, true, false].includes(core) &&
-    [0, 1, true, false].includes(enh);
+    [0, 1, true, false].includes(enh) &&
+    [0, 2, true, false].includes(up) &&
+    (look === "none" || look === "tiktok");
   if (!known) return null;
   const at = Number(answer.updated);
   return {
-    current: { fps: now.fps, model: now.model, encoder: now.encoder, cq: now.cq, coremedia: core ? 1 : 0, enhance: enh ? 1 : 0 },
+    current: {
+      fps: now.fps,
+      model: now.model,
+      encoder: now.encoder,
+      cq: now.cq,
+      coremedia: core ? 1 : 0,
+      enhance: enh ? 1 : 0,
+      upscale: up === 2 || up === true ? 2 : 0,
+      look
+    },
     updated: at > 0 && Number.isFinite(at) ? at : 0
   };
 }

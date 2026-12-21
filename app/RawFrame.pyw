@@ -22,6 +22,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import service
+import updater
 
 HERE = Path(__file__).resolve().parent
 ASSET_DIR = Path(getattr(sys, "_MEIPASS", HERE))
@@ -450,7 +451,7 @@ class App:
         self.legend(left, "Preset")
         preset_row = tk.Frame(left, bg=BG)
         preset_row.pack(fill="x")
-        for idx, (pkey, plabel) in enumerate((("clean", "Clean"), ("sharp", "Sharp"), ("fast", "Fast"), ("patch", "Patch"))):
+        for idx, (pkey, plabel) in enumerate((("clean", "Clean"), ("tiktok", "TikTok"), ("4k", "4K AI"), ("patch", "Patch"))):
             preset_row.columnconfigure(idx, weight=1, uniform="preset")
             Key(preset_row, px, plabel, lambda k=pkey: self.apply_preset(k)).grid(
                 row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else px(5), 0))
@@ -474,7 +475,18 @@ class App:
         self.encoder = self.segmented(left, "Encoder", enc_choices, enc_init)
         self.enhance = self.segmented(left, "Clarity + Deband", [("0", "Off", ""), ("1", "On", "")],
                                       str(int(saved.get("enhance", 0))))
-        for var in (self.fps, self.model, self.encoder, self.cq, self.enhance):
+        fx_row = tk.Frame(left, bg=BG)
+        fx_row.pack(fill="x")
+        fx_row.columnconfigure((0, 1), weight=1, uniform="fx")
+        fx_l = tk.Frame(fx_row, bg=BG)
+        fx_l.grid(row=0, column=0, sticky="ew", padx=(0, px(5)))
+        fx_r = tk.Frame(fx_row, bg=BG)
+        fx_r.grid(row=0, column=1, sticky="ew", padx=(px(5), 0))
+        self.upscale = self.segmented(fx_l, "AI Upscale", [("0", "Off", ""), ("2", "2x", "")],
+                                      str(int(saved.get("upscale", 0))))
+        self.look = self.segmented(fx_r, "TikTok Look", [("none", "Off", ""), ("tiktok", "Pro", "")],
+                                   str(saved.get("look", "none")))
+        for var in (self.fps, self.model, self.encoder, self.cq, self.enhance, self.upscale, self.look):
             var.trace_add("write", self.options_changed)
 
         drop = tk.Canvas(bay, width=self.width, height=px(62), bg=WELL, highlightthickness=0, cursor="hand2")
@@ -484,7 +496,7 @@ class App:
         drop.create_text(self.width // 2, px(43), text="or click to choose mp4, mov, mkv, webm", font=(FONT, 8), fill=SUB)
         drop.bind("<Button-1>", lambda e: self.choose())
 
-        self.list = tk.Canvas(bay, width=self.width, height=px(296), bg=WELL, highlightthickness=0)
+        self.list = tk.Canvas(bay, width=self.width, height=px(360), bg=WELL, highlightthickness=0)
         self.list.pack(pady=px(8))
         self.rows = tk.Frame(self.list, bg=WELL)
         self.list.create_window(0, 0, window=self.rows, anchor="nw", width=self.width)
@@ -508,7 +520,16 @@ class App:
                             "in the notification area; right-click its icon to quit.", font=(FONT, 8), fg=SUB, bg=BG,
                  anchor="w", justify="left", wraplength=px(236) + px(14) + self.width + px(20)
                  ).pack(fill="x", pady=(px(10), 0))
+        self.update_info = None
+        self.update_lbl = tk.Label(root, text="", font=(MONO, 8, "bold"), fg=ACCENT, bg=BG, cursor="hand2", anchor="w")
+        self.update_lbl.bind("<Button-1>", lambda e: self.open_update())
+        updater.check_async(service.VERSION, lambda info: setattr(self, "update_info", info))
         self.refresh()
+
+    def open_update(self):
+        if self.update_info and self.update_info.get("url"):
+            import webbrowser
+            webbrowser.open(self.update_info["url"])
 
     def apply_preset(self, key):
         preset = service.PRESETS.get(key)
@@ -521,6 +542,10 @@ class App:
                     var.set(preset[field])
             if "enhance" in preset:
                 self.enhance.set(str(int(preset["enhance"])))
+            if "upscale" in preset:
+                self.upscale.set(str(int(preset["upscale"])))
+            if "look" in preset:
+                self.look.set(str(preset["look"]))
         finally:
             self.syncing = False
         self.options_changed()
@@ -533,6 +558,7 @@ class App:
             chosen = {
                 "fps": self.fps.get(), "model": self.model.get(), "encoder": self.encoder.get(),
                 "cq": self.cq.get(), "enhance": int(self.enhance.get()),
+                "upscale": int(self.upscale.get()), "look": self.look.get(),
             }
         except (tk.TclError, ValueError):
             return
@@ -552,6 +578,12 @@ class App:
             enh = str(int(current.get("enhance", 0)))
             if self.enhance.get() != enh:
                 self.enhance.set(enh)
+            up = str(int(current.get("upscale", 0)))
+            if self.upscale.get() != up:
+                self.upscale.set(up)
+            lk = str(current.get("look", "none"))
+            if self.look.get() != lk:
+                self.look.set(lk)
         finally:
             self.syncing = False
         self.options_at = at
@@ -595,7 +627,9 @@ class App:
         enc = ENCODERS.get(self.encoder.get(), self.encoder.get())
         model = self.model.get().removeprefix("rife-")
         enh = "  ·  +Clarity" if self.enhance.get() == "1" else ""
-        return f"{fps} fps  ·  {model}  ·  {enc}  ·  CQ {self.cq.get()}{enh}  ·  press Run"
+        up = "  ·  2×AI" if self.upscale.get() == "2" else ""
+        lk = "  ·  TikTok" if self.look.get() == "tiktok" else ""
+        return f"{fps} fps  ·  {model}  ·  {enc}  ·  CQ {self.cq.get()}{enh}{up}{lk}  ·  press Run"
 
     def update_staged_summary(self):
         if not self.staged:
@@ -669,7 +703,9 @@ class App:
         service.submit(src, src.name, {"fps": self.fps.get(), "model": self.model.get(),
                                        "encoder": self.encoder.get(), "cq": self.cq.get(),
                                        "coremedia": service.current_options()[0].get("coremedia", 0),
-                                       "enhance": int(self.enhance.get())})
+                                       "enhance": int(self.enhance.get()),
+                                       "upscale": int(self.upscale.get()),
+                                       "look": self.look.get()})
 
     def cancel(self, job):
         """Stop one video: a waiting one is dropped, a rendering one has its current step killed."""
@@ -722,6 +758,9 @@ class App:
             paths, self.dropped[:] = list(self.dropped), []
             self.add(paths)
         self.pull_options()
+        if self.update_info and not self.update_lbl.winfo_manager():
+            self.update_lbl.configure(text=f"Update available: v{self.update_info['version']}  (click to download)")
+            self.update_lbl.pack(fill="x", pady=(self.px(6), 0))
         if service.SHOW.is_set():  # a second start of the app, or the extension, asked for the window
             service.SHOW.clear()
             self.show()

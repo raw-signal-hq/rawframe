@@ -1,3 +1,24 @@
+# HANDOFF — RawFrame (2026-12-21, All 4 Launch Upgrades)
+
+## Latest session (2026-12-21, Antigravity — AI Upscale, TikTok Pro Look, NVDEC, Launch Polish & Shortcut)
+- **Files added:** `app/assets/models/2x-NomosUni_span_multijpg.onnx` (read-only copy; `C:\VideoEngine` untouched), `app/assets/shaders/tiktok_gaming.glsl`, `app/updater.py`, `docs/privacy.html`, `docs/index.html`, `installer/RawFrame.iss`, `installer/build_installer.ps1`.
+- **Files changed:** `app/trt_pipe.py`, `app/service.py`, `app/RawFrame.pyw`, `extension/contract.js`, `extension/background.js`, `extension/bridge.js`, `extension/content.js`, `extension/popup.html`, `extension/popup.js`, `Desktop\RawFrame.lnk`, `RawFrame.lnk`.
+- **What changed:**
+  - **AI Upscaling (`upscale=0|2`):** `2x-NomosUni_span_multijpg.onnx` via `vsmlrt.inference` FP16 TensorRT (auto-tiled above 720p, clamped to 4K max edge) running before RIFE so fewer frames are upscaled.
+  - **TikTok Dark-Gaming Look (`look=none|tiktok`):** `libplacebo` GLSL shader (`tiktok_gaming.glsl`: anti-crush black floor lift, local contrast clarity, subtle OLED S-curve, cool shadow separation, gentle red accent pop) + FFmpeg fallback filter.
+  - **NVDEC Hardware Decode:** `lsmas.LWLibavSource(..., prefer_hw=3)` with automatic CPU fallback inside VapourSynth, plus `-hwaccel cuda` on FFmpeg NVENC paths.
+  - **Launch Polish:** Non-blocking GitHub Releases auto-updater (`app/updater.py`, zero telemetry, subtle clickable banner only when newer release exists), Chrome Web Store `docs/privacy.html`, landing page `docs/index.html`, and Inno Setup 6 installer build (`installer/RawFrame.iss` + `build_installer.ps1`).
+  - **Desktop Shortcuts Refreshed:** `C:\Users\vlxr-\Desktop\RawFrame.lnk` and project `RawFrame.lnk`.
+- **Verification:**
+  - Live GPU smoke test (NVDEC + `2x-NomosUni` TensorRT + `tiktok_gaming.glsl` + `rife-v4.25` 60→120 fps + `patch_tkhd` + `verify_final`): **PASS** (`1280x720`, `120/1`, `backend=trt`, `upscale=2`, `look=tiktok`, `av_ms=0.0`, `playable=True`).
+  - `py_compile` (all 7 `app/*.py(w)` files): **PASS** (`exit 0`).
+  - Python: `hardening_test.py` (19/19), `engine_api_test.py` (19/19), `options_test.py` (16/16), `patch_proof.py` (27/27) — **81/81 passed**.
+  - Node: **5/5 suites**, `mp4_parity.mjs` (**37/37**), headless Chrome `popup_views.mjs` (**22/22**).
+- **Files in progress:** None.
+- **Next step:** Launch RawFrame from the refreshed Desktop shortcut and reload the unpacked extension in Chrome. (Commit/push only when user asks.)
+
+---
+
 # HANDOFF — RawFrame (2026-12-21)
 
 ## Latest session (2026-12-21, Antigravity — Zero-Disk TensorRT + Phase 3 Hardening + Presets/Metrics)

@@ -122,6 +122,14 @@
       if (params.enhance !== "0" && params.enhance !== "1") return null;
       query.set("enhance", params.enhance);
     }
+    if (params.upscale !== undefined) {
+      if (params.upscale !== "0" && params.upscale !== "2") return null;
+      query.set("upscale", params.upscale);
+    }
+    if (params.look !== undefined) {
+      if (params.look !== "none" && params.look !== "tiktok") return null;
+      query.set("look", params.look);
+    }
     return query.toString();
   }
 

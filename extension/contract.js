@@ -58,6 +58,8 @@
       gpuCq: 19, // CQ.min (best) .. CQ.max (smallest)
       gpuCoreMedia: false,
       gpuEnhance: false,
+      gpuUpscale: false,
+      gpuLook: "none",
       optionsAt: 0, // when a shared option was last changed in the extension, ms since 1970
       gpuFallback: true,
       badge: true,
