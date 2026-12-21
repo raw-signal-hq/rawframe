@@ -2,7 +2,12 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-if (-not (python -c "import PyInstaller" 2>$null)) {
+$ErrorActionPreference = "Continue"
+python -c "import PyInstaller" 2>$null | Out-Null
+$hasPyInstaller = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = "Stop"
+
+if (-not $hasPyInstaller) {
   Write-Host "Installing PyInstaller..."
   python -m pip install --quiet pyinstaller
 }

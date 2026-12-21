@@ -34,6 +34,7 @@ jobs:
             --name RawFrame `
             --icon app/rawframe.ico `
             --add-data "app/rawframe.ico;." `
+            --add-data "app/assets;assets" `
             --paths app `
             app/RawFrame.pyw
 

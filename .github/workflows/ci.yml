@@ -29,7 +29,7 @@ jobs:
       - name: Check Python syntax & JS syntax
         shell: pwsh
         run: |
-          python -m py_compile app/errors.py app/media.py app/mp4patch.py app/service.py app/RawFrame.pyw
+          python -m py_compile app/errors.py app/media.py app/mp4patch.py app/preview.py app/trt_pipe.py app/updater.py app/service.py app/RawFrame.pyw
           Get-ChildItem extension\*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit 1 } }
 
       - name: Static security scan (Bandit — high severity)
@@ -39,6 +39,7 @@ jobs:
 
       - name: Run Python engine & patch tests
         run: |
+          python tests/hardening_test.py
           python tests/patch_proof.py
           python tests/engine_api_test.py
           python tests/options_test.py

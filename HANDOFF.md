@@ -1,3 +1,22 @@
+# HANDOFF — RawFrame (2026-12-21, v2.5.0 Release)
+
+## Latest session (2026-12-21, Antigravity — Split Preview, Local Installer & v2.5.0 Release)
+- **Files added:** `app/preview.py`
+- **Files changed:** `app/RawFrame.pyw`, `app/service.py`, `extension/manifest.json`, `installer/RawFrame.iss`, `installer/build_installer.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.gitignore`
+- **What changed:**
+  - **Interactive Before / After Split Preview (`app/preview.py`):** Added `Preview` link on staged clip cards opening a modal frame scrubber with a draggable acid-lime split bar comparing Original vs. `Clarity + Deband` / `TikTok Pro Look` / `2x AI`.
+  - **Version bumped to `2.5.0`** across `app/service.py`, `extension/manifest.json`, and `installer/RawFrame.iss`.
+  - **Local Windows Installer built:** `dist\RawFrame.exe` (`18.6 MB`) + `dist-installer\RawFrame-Setup-v2.5.0.exe` (`20.9 MB`) via PyInstaller + Inno Setup 6 (`ISCC.exe`, fixed PS 5.1 stderr check in `build_installer.ps1`).
+  - **GitHub CI/Release upgraded:** Added `app/preview.py`, `app/trt_pipe.py`, `app/updater.py`, and `hardening_test.py` to `ci.yml`, and bundled `app/assets` into `release.yml`.
+- **Verification:**
+  - `py_compile` (all 8 `app/*.py(w)` files): **PASS** (`exit 0`).
+  - `preview.render_pair()` on `IMG_3402.MOV`: **PASS** (`(880, 491)`, visually inspected split bar).
+  - Python **81/81**, Node **5/5 suites**, `mp4_parity` **37/37**.
+  - Installer build: **PASS** (`RawFrame-Setup-v2.5.0.exe`, 4.5s compile).
+- **Files in progress:** None.
+
+---
+
 # HANDOFF — RawFrame (2026-12-21, All 4 Launch Upgrades)
 
 ## Latest session (2026-12-21, Antigravity — AI Upscale, TikTok Pro Look, NVDEC, Launch Polish & Shortcut)

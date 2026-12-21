@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RawFrame",
-  "version": "2.4.1",
+  "version": "2.5.0",
   "description": "Keeps your TikTok uploads at 60/120 fps in original quality. Runs only on the TikTok upload page, locally: no account, no telemetry.",
   "minimum_chrome_version": "111",
   "action": {

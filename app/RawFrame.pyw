@@ -21,6 +21,7 @@ import winreg
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
+import preview
 import service
 import updater
 
@@ -672,11 +673,23 @@ class App:
         tk.Button(low, text="Remove", command=lambda: self.unstage(item), font=(FONT, 8, "underline"), relief="flat",
                   bd=0, cursor="hand2", padx=0, pady=0, fg=TEXT, bg=CARD, activebackground=CARD,
                   activeforeground=RED).pack(side="right", anchor="n", padx=(px(8), 0))
+        tk.Button(low, text="Preview", command=lambda: self.preview_clip(path), font=(FONT, 8, "underline"), relief="flat",
+                  bd=0, cursor="hand2", padx=0, pady=0, fg=ACCENT, bg=CARD, activebackground=CARD,
+                  activeforeground=ACCENT_HI).pack(side="right", anchor="n", padx=(px(8), 0))
         detail = tk.Label(low, text=self.staged_summary(), font=(FONT, 8), fg=SUB, bg=CARD, anchor="w",
-                          justify="left", wraplength=inner - px(56))
+                          justify="left", wraplength=inner - px(108))
         detail.pack(side="left", fill="x")
         item["detail"] = detail
         return item
+
+    def preview_clip(self, path):
+        preview.open_preview(
+            self.root, path,
+            enhance=(self.enhance.get() == "1"),
+            upscale=(self.upscale.get() == "2"),
+            look=self.look.get(),
+            style_fn=style_titlebar,
+        )
 
     def unstage(self, item):
         if item in self.staged:

@@ -17,6 +17,10 @@ app/settings.json
 
 # rendered outputs
 output/
+dist/
+dist-installer/
+build/
+*.spec
 
 # temp outputs
 *.tmp
