@@ -86,7 +86,7 @@ RIFE = RIFE_DIR / "rife-ncnn-vulkan.exe"
 PREFERRED_MODELS = ("rife-v4.26", "rife-v4.25", "rife-v4.25-lite", "rife-v4.6")
 DEFAULT_MODEL = "rife-v4.25" if (RIFE_DIR / "rife-v4.25").is_dir() else "rife-v4.6"
 
-VERSION = "2.5.0"
+VERSION = "2.5.1"
 # Where the app saves what it enhanced; the extension's Upload button lists this folder.
 OUTPUT_DIR = Path(os.environ.get("RAWFRAME_OUTPUT_DIR") or Path.home() / "Videos" / "RawFrame")
 CLIP_TYPES = {".mp4", ".mov", ".m4v"}
