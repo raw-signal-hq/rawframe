@@ -17,11 +17,13 @@ def parse_version(text):
 def check_latest_release(current_version, timeout=5):
     """Return {'version': '2.5.0', 'url': 'https://...'} if a newer release exists, else None."""
     try:
+        if not API_URL.startswith("https://api.github.com/"):
+            return None
         req = urllib.request.Request(
             API_URL,
             headers={"Accept": "application/vnd.github+json", "User-Agent": f"RawFrame/{current_version}"},
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - HTTPS GitHub API constant checked above
             if resp.status != 200:
                 return None
             data = json.loads(resp.read(65536).decode("utf-8", errors="replace"))
