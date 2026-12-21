@@ -70,13 +70,18 @@ def probe(path, timing=False):
 
     timing=True also reads frame times to tell a variable frame rate (a second, slower look that
     only the source of a render needs)."""
-    r = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries",
-         "stream=codec_type,codec_name,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,width,height,"
-         "color_space,color_primaries,color_transfer,color_range,sample_rate,start_time,duration,bit_rate"
-         ":format=duration,bit_rate",
-         "-of", "json", str(path)],
-        capture_output=True, text=True, creationflags=NO_WINDOW)
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries",
+             "stream=codec_type,codec_name,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,width,height,"
+             "color_space,color_primaries,color_transfer,color_range,sample_rate,start_time,duration,bit_rate"
+             ":format=duration,bit_rate",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise EnhanceError("INVALID_VIDEO", "ffprobe timed out reading the video.", 400) from None
+    except OSError as e:
+        raise EnhanceError("INVALID_VIDEO", f"Could not run ffprobe: {e}", 400) from None
     try:
         data = json.loads(r.stdout) if r.returncode == 0 else {}
     except ValueError:

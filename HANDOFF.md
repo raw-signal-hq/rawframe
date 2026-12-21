@@ -1,3 +1,32 @@
+# HANDOFF — RawFrame (2026-12-21)
+
+## Latest session (2026-12-21, Antigravity — Zero-Disk TensorRT + Phase 3 Hardening + Presets/Metrics)
+- **Spec & Plan:** `docs/superpowers/specs/2026-12-21-rawframe-trt-stack-design.md`, `docs/superpowers/plans/2026-12-21-rawframe-trt-stack.md`
+- **Files added:** `app/trt_pipe.py`, `tests/hardening_test.py`, `tests/benchmark_ab.py`
+- **Files changed:** `app/service.py`, `app/media.py`, `app/RawFrame.pyw`, `extension/contract.js`, `extension/bridge.js`, `extension/background.js`, `extension/content.js`, `extension/popup.html`, `extension/popup.css`, `extension/popup.js`
+- **What changed:**
+  - **Zero-disk VapourSynth + TensorRT FP16 RIFE backend (`app/trt_pipe.py`):** Reuses already-installed `vapoursynth-portable` (R79 + `vsmlrt` + `vstrt.dll` + bundled `rife_v4.25.onnx` / `rife_v4.6.onnx`), isolates TensorRT cache in `%LOCALAPPDATA%\RawFrame\trt_cache` (never touches `C:\VideoEngine`), isolates `lsmas`/`ffms2` index files in `work_dir`, edge-pads non-multiple-of-32 resolutions (e.g. `1920x1080 -> 1088`) and crops back pixel-exact, runs `misc.SCDetect` hard-cut protection, applies optional `neo_f3kdb` 16-bit deband + `cas.CAS(sharpness=0.35)` clarity, and pipes raw Y4M straight into FFmpeg stdin. Automatically falls back to `rife-ncnn-vulkan` on unsupported models or non-NVIDIA PCs.
+  - **Multi-GPU encoder auto-detect (`app/service.py`):** Probes `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`, `h264_amf`, `hevc_amf`, `h264_qsv`, `hevc_qsv` (plus `libx264`). On Secondary PC detects `['h264_nvenc', 'hevc_nvenc', 'av1_nvenc', 'libx264']`.
+  - **Phase 3 reliability hardening (`app/media.py`, `app/service.py`, `extension/bridge.js`):** 60 s `ffprobe` timeout, Windows Job Object (prevents orphaned child `ffmpeg`/`rife`/`python` processes), free-space check (`NO_SPACE`), atomic `settings.json` writes, strict `port_owner()` checking `app == "RawFrame"`, `SO_EXCLUSIVEADDRUSE` on Windows, wall-clock stall guard when total is unknown, stronger Patch-mode `verify_final(..., expect)`, and `AbortController` cleanup in `bridge.js` on `abort`/`pagehide`/`beforeunload`.
+  - **Desktop App & Extension UX:** Synced `enhance` (`Clarity + Deband`) option, 1-click **Presets** (`Clean`, `Sharp`, `Fast`, `Patch`) in `RawFrame.pyw`, live `TRT`/`VK` backend tag in both app and extension popup, dynamic encoder keys, and real render telemetry (`TRT · 11.9s · 40.3 fps · 22.7 MB`) on finished app cards. Patch mode preserves its exact 5-key result contract.
+- **Measured Before vs After Benchmark (`tests/benchmark_ab.py`, real 4s 1080p clip from `Test Clips\Single clips\`, read-only):**
+  - One-time TensorRT engine compile (`1920x1080` `rife-v4.25` FP16): `113.19s` (now cached).
+  - **30 → 60 fps ground-truth (vs untouched 60 fps original):**
+    - Baseline (Disk Vulkan `v4.6`): `10.77s`, `22.3 fps`, `501.7 MB` temp disk, `11.80 MB`, VMAF `80.69`, SSIM `0.9613`, PSNR `32.22 dB`
+    - Zero-Disk TRT `v4.25`: `7.05s` (**1.53×**), `34.0 fps`, **`0.0 MB`** temp disk, `11.60 MB`, VMAF **`81.68`**, SSIM **`0.9622`**, PSNR `31.95 dB`
+    - Zero-Disk TRT `v4.25` + Clarity: `7.04s` (**1.53×**), `34.1 fps`, **`0.0 MB`** temp disk, `11.65 MB`, VMAF **`82.57`** (**+1.88**), SSIM `0.9611`, PSNR `31.84 dB`
+  - **60 → 120 fps real gameplay:**
+    - Baseline (Disk Vulkan `v4.6`): `20.67s`, `23.2 fps`, `1,005.8 MB` temp disk, `22.68 MB`, `0.0 ms` A/V drift
+    - Zero-Disk TRT `v4.25`: **`11.92s`** (**1.73×**), **`40.3 fps`**, **`0.0 MB`** temp disk, `22.66 MB`, `0.0 ms` A/V drift
+- **Verification:**
+  - `py_compile`: PASS (`0`) on all 6 `app/*.py(w)` files.
+  - Python: `hardening_test.py` (19/19), `engine_api_test.py` (19/19), `options_test.py` (16/16), `patch_proof.py` (27/27) — **81/81 passed**.
+  - Node: `contract.test.mjs`, `method.test.mjs`, `background.test.mjs`, `patch_proof.test.mjs`, `worker.test.mjs` (**5/5 suites**, incl. `background` 28/28, `worker` 42/42), `mp4_parity.mjs` (**37/37**), headless Chrome `popup_views.mjs` (**22/22**).
+- **Files in progress:** None.
+- **Next step:** Quit & reopen RawFrame from the tray and click **Reload** on RawFrame in `chrome://extensions`. (Ask user before committing/pushing to GitHub.)
+
+---
+
 # HANDOFF — RawFrame (2026-12-17)
 
 ## Latest session (2026-12-17, Antigravity — user-approved direct edits)

@@ -87,7 +87,7 @@ button { cursor: pointer; border: 0; border-radius: 0; }
 .cap { display: block; font: 11px var(--legend); letter-spacing: .03em; color: var(--sub); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .cap[data-tone="ok"] { color: var(--accent); }
 .cap[data-tone="bad"] { color: var(--red); }
-.seg { display: flex; gap: 6px; margin-top: 4px; padding-bottom: 2px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; padding-bottom: 2px; }
 .seg.mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 /* a choice key has a lamp bar; the chosen one is pressed in and lit */
 .seg button { position: relative; padding: 12px 4px 4px; }

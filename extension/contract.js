@@ -37,8 +37,13 @@
     UPLOAD_ENTRY: "https://www.tiktok.com/login/qrcode?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fupload",
 
     /* ---- render options (the app offers the same: GET /options) ---- */
-    ENCODERS: ["h264_nvenc", "hevc_nvenc", "libx264"],
-    ENCODER_LABEL: { h264_nvenc: "H.264", hevc_nvenc: "H.265", libx264: "Software" },
+    ENCODERS: ["h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "h264_qsv", "hevc_qsv", "libx264"],
+    ENCODER_LABEL: {
+      h264_nvenc: "H.264", hevc_nvenc: "H.265", av1_nvenc: "AV1",
+      h264_amf: "H.264 AMF", hevc_amf: "H.265 AMF",
+      h264_qsv: "H.264 QSV", hevc_qsv: "H.265 QSV",
+      libx264: "CPU"
+    },
     CQ: { min: 14, max: 28, default: 19 },
     FPS: [60, 120],
 
@@ -52,6 +57,7 @@
       gpuEncoder: "h264_nvenc",
       gpuCq: 19, // CQ.min (best) .. CQ.max (smallest)
       gpuCoreMedia: false,
+      gpuEnhance: false,
       optionsAt: 0, // when a shared option was last changed in the extension, ms since 1970
       gpuFallback: true,
       badge: true,
@@ -86,7 +92,7 @@
     /* ---- what the app answers with ---- */
     STAGES: ["queued", "upload", "extract", "interpolate", "encode", "verify", "patch", "done", "error"],
     ERRORS: ["BAD_REQUEST", "CANCELLED", "ENHANCE_FAILED", "FORBIDDEN", "INVALID_VIDEO", "METHOD_NOT_ALLOWED",
-      "NOT_FOUND", "NOT_READY", "UNKNOWN_JOB", "VERIFY_FAILED"]
+      "NO_SPACE", "NOT_FOUND", "NOT_READY", "UNKNOWN_JOB", "VERIFY_FAILED"]
   });
 
   if (typeof module === "object" && module.exports) module.exports = api;

@@ -249,18 +249,33 @@ chrome.tabs.onRemoved.addListener(guarded("tab closed", (tabId) => chrome.storag
 
 const APP = C.APP;
 // the settings that are shared with the app, with their values before anything is chosen
-const SHARED = ["mode", "baseMode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "optionsAt"];
+const SHARED = ["mode", "baseMode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuEnhance", "optionsAt"];
 const OPTION_DEFAULTS = Object.fromEntries(SHARED.map((key) => [key, C.SETTINGS[key]]));
 
 /** The extension's settings as the app names them. Direct is the popup's own; under it the app keeps the last target. */
 function toApp(local) {
   const base = local.mode === "direct" ? local.baseMode : local.mode;
-  return { fps: base === "gpu" ? (local.gpuFps === 60 ? "60" : "120") : "patch", model: local.gpuModel, encoder: local.gpuEncoder, cq: local.gpuCq, coremedia: local.gpuCoreMedia ? 1 : 0 };
+  return {
+    fps: base === "gpu" ? (local.gpuFps === 60 ? "60" : "120") : "patch",
+    model: local.gpuModel,
+    encoder: local.gpuEncoder,
+    cq: local.gpuCq,
+    coremedia: local.gpuCoreMedia ? 1 : 0,
+    enhance: local.gpuEnhance ? 1 : 0
+  };
 }
 
 function fromApp(theirs, local, at) {
   const gpu = theirs.fps === "120" || theirs.fps === "60";
-  const out = { baseMode: gpu ? "gpu" : "patch", gpuModel: theirs.model, gpuEncoder: theirs.encoder, gpuCq: theirs.cq, gpuCoreMedia: Boolean(theirs.coremedia), optionsAt: at };
+  const out = {
+    baseMode: gpu ? "gpu" : "patch",
+    gpuModel: theirs.model,
+    gpuEncoder: theirs.encoder,
+    gpuCq: theirs.cq,
+    gpuCoreMedia: Boolean(theirs.coremedia),
+    gpuEnhance: Boolean(theirs.enhance),
+    optionsAt: at
+  };
   if (gpu) out.gpuFps = Number(theirs.fps);
   out.mode = local.mode === "direct" ? "direct" : out.baseMode;
   return out;
@@ -268,26 +283,32 @@ function fromApp(theirs, local, at) {
 
 const sameOptions = (mine, theirs) =>
   mine.fps === theirs.fps && (!mine.model || mine.model === theirs.model) && mine.encoder === theirs.encoder &&
-  mine.cq === theirs.cq && Boolean(mine.coremedia) === Boolean(theirs.coremedia);
+  mine.cq === theirs.cq && Boolean(mine.coremedia) === Boolean(theirs.coremedia) &&
+  Boolean(mine.enhance) === Boolean(theirs.enhance);
 
 /**
  * What an answer of the app's /options holds, or null when it is not what this extension knows:
- * only these five choices, each one checked, ever go from the app into the extension's storage.
- * (An app from before the handler switch sends no coremedia: that is "off".)
+ * only these six choices, each one checked, ever go from the app into the extension's storage.
+ * (Older apps omit coremedia/enhance: both default to "off".)
  */
 function appOptions(answer) {
   const now = answer && answer.current;
   if (!now || typeof now !== "object" || Array.isArray(now)) return null;
   const core = now.coremedia === undefined ? 0 : now.coremedia;
+  const enh = now.enhance === undefined ? 0 : now.enhance;
   const known =
     (now.fps === "patch" || C.FPS.map(String).includes(now.fps)) &&
     typeof now.model === "string" && C.MODEL.test(now.model) &&
     C.ENCODERS.includes(now.encoder) &&
     Number.isInteger(now.cq) && now.cq >= C.CQ.min && now.cq <= C.CQ.max &&
-    [0, 1, true, false].includes(core);
+    [0, 1, true, false].includes(core) &&
+    [0, 1, true, false].includes(enh);
   if (!known) return null;
   const at = Number(answer.updated);
-  return { current: { fps: now.fps, model: now.model, encoder: now.encoder, cq: now.cq, coremedia: core ? 1 : 0 }, updated: at > 0 && Number.isFinite(at) ? at : 0 };
+  return {
+    current: { fps: now.fps, model: now.model, encoder: now.encoder, cq: now.cq, coremedia: core ? 1 : 0, enhance: enh ? 1 : 0 },
+    updated: at > 0 && Number.isFinite(at) ? at : 0
+  };
 }
 
 /**

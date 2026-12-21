@@ -31,7 +31,12 @@ TITLE = "RawFrame"
 TIKTOK = "https://www.tiktok.com/login/qrcode?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fupload"
 STAGES = {"queued": "Waiting", "patch": "Patching", "upload": "Receiving", "extract": "Extracting", "interpolate": "Interpolating",
           "encode": "Encoding", "verify": "Checking", "done": "Done", "error": "Failed"}
-ENCODERS = {"h264_nvenc": "H.264", "hevc_nvenc": "H.265", "libx264": "Software"}
+ENCODERS = {
+    "h264_nvenc": "H.264", "hevc_nvenc": "H.265", "av1_nvenc": "AV1",
+    "h264_amf": "H.264", "hevc_amf": "H.265",
+    "h264_qsv": "H.264", "hevc_qsv": "H.265",
+    "libx264": "CPU",
+}
 # The window is drawn as a console: a panel with keys, a knob, readouts and a recessed bay for the queue.
 BG, CARD, TRACK, TEXT, SUB = "#1b1b18", "#161613", "#2b2b25", "#e9e6dc", "#8f8c80"
 ACCENT, ACCENT_HI, RED, GREEN, HOVER = "#d7ff3e", "#e8ff8a", "#ff5a3d", "#d7ff3e", "#3a3a33"
@@ -427,18 +432,28 @@ class App:
         head = tk.Frame(left, bg=BG)
         head.pack(fill="x")
         tk.Label(head, text="R A W F R A M E", font=(LEGEND, 12, "bold"), fg=TEXT, bg=BG).pack(side="left")
-        tk.Label(head, text=service.GPU_NAME, font=(MONO, 8), fg=ACCENT, bg=BG).pack(side="right")
+        backend_tag = "TRT" if service.active_backend() == "trt" else "VK"
+        tk.Label(head, text=f"{service.GPU_NAME} · {backend_tag}", font=(MONO, 8), fg=ACCENT, bg=BG).pack(side="right")
         lamp = tk.Canvas(head, width=px(10), height=px(10), bg=BG, highlightthickness=0)
         lamp.create_oval(1, 1, px(10) - 2, px(10) - 2, fill=ACCENT, outline=LAMP_GLOW)
         lamp.pack(side="right", padx=(0, px(5)))
 
         # Only the rife-v4 family can render to an exact frame count, which the chain needs.
         models = service.list_models()
+        detected_encoders = service.detect_encoders()
         # The options live in the engine (settings.json): the extension's popup reads and changes the
         # same ones, so this window shows them and follows them (see pull_options).
         saved, self.options_at = service.current_options()
         self.fps = self.segmented(left, "Target", [("120", "120", "fps"), ("60", "60", "fps"), ("patch", "Patch", "only")],
                                   saved["fps"], big=True)
+        # One-click presets tuned for clean gameplay uploads
+        self.legend(left, "Preset")
+        preset_row = tk.Frame(left, bg=BG)
+        preset_row.pack(fill="x")
+        for idx, (pkey, plabel) in enumerate((("clean", "Clean"), ("sharp", "Sharp"), ("fast", "Fast"), ("patch", "Patch"))):
+            preset_row.columnconfigure(idx, weight=1, uniform="preset")
+            Key(preset_row, px, plabel, lambda k=pkey: self.apply_preset(k)).grid(
+                row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else px(5), 0))
         self.legend(left, "Quality")
         quality = tk.Frame(left, bg=BG)
         quality.pack(fill="x")
@@ -452,10 +467,14 @@ class App:
         show_cq = lambda *_: readout.configure(text=f"CQ {self.cq.get()}")
         self.cq.trace_add("write", show_cq)
         show_cq()
-        self.model = self.segmented(left, "RIFE model", [(m, m.removeprefix("rife-"), "") for m in models],
-                                    saved["model"])
-        self.encoder = self.segmented(left, "Encoder", [(key, name, "") for key, name in ENCODERS.items()], saved["encoder"])
-        for var in (self.fps, self.model, self.encoder, self.cq):
+        model_labels = [(m, "v4.25L" if m == "rife-v4.25-lite" else m.removeprefix("rife-"), "") for m in models]
+        self.model = self.segmented(left, "RIFE model", model_labels, saved["model"])
+        enc_choices = [(key, ENCODERS.get(key, key), "") for key in detected_encoders]
+        enc_init = saved["encoder"] if saved["encoder"] in detected_encoders else detected_encoders[0]
+        self.encoder = self.segmented(left, "Encoder", enc_choices, enc_init)
+        self.enhance = self.segmented(left, "Clarity + Deband", [("0", "Off", ""), ("1", "On", "")],
+                                      str(int(saved.get("enhance", 0))))
+        for var in (self.fps, self.model, self.encoder, self.cq, self.enhance):
             var.trace_add("write", self.options_changed)
 
         drop = tk.Canvas(bay, width=self.width, height=px(62), bg=WELL, highlightthickness=0, cursor="hand2")
@@ -465,7 +484,7 @@ class App:
         drop.create_text(self.width // 2, px(43), text="or click to choose mp4, mov, mkv, webm", font=(FONT, 8), fill=SUB)
         drop.bind("<Button-1>", lambda e: self.choose())
 
-        self.list = tk.Canvas(bay, width=self.width, height=px(206), bg=WELL, highlightthickness=0)
+        self.list = tk.Canvas(bay, width=self.width, height=px(296), bg=WELL, highlightthickness=0)
         self.list.pack(pady=px(8))
         self.rows = tk.Frame(self.list, bg=WELL)
         self.list.create_window(0, 0, window=self.rows, anchor="nw", width=self.width)
@@ -491,13 +510,31 @@ class App:
                  ).pack(fill="x", pady=(px(10), 0))
         self.refresh()
 
+    def apply_preset(self, key):
+        preset = service.PRESETS.get(key)
+        if not preset:
+            return
+        self.syncing = True
+        try:
+            for var, field in ((self.fps, "fps"), (self.model, "model"), (self.encoder, "encoder"), (self.cq, "cq")):
+                if field in preset:
+                    var.set(preset[field])
+            if "enhance" in preset:
+                self.enhance.set(str(int(preset["enhance"])))
+        finally:
+            self.syncing = False
+        self.options_changed()
+
     def options_changed(self, *_):
         """An option was changed in this window: it becomes the shared one (and is saved)."""
         if self.syncing:
             return
         try:
-            chosen = {"fps": self.fps.get(), "model": self.model.get(), "encoder": self.encoder.get(), "cq": self.cq.get()}
-        except tk.TclError:
+            chosen = {
+                "fps": self.fps.get(), "model": self.model.get(), "encoder": self.encoder.get(),
+                "cq": self.cq.get(), "enhance": int(self.enhance.get()),
+            }
+        except (tk.TclError, ValueError):
             return
         _, self.options_at = service.set_options(chosen)
         self.update_staged_summary()
@@ -512,6 +549,9 @@ class App:
             for var, key in ((self.fps, "fps"), (self.model, "model"), (self.encoder, "encoder"), (self.cq, "cq")):
                 if var.get() != current[key]:
                     var.set(current[key])
+            enh = str(int(current.get("enhance", 0)))
+            if self.enhance.get() != enh:
+                self.enhance.set(enh)
         finally:
             self.syncing = False
         self.options_at = at
@@ -554,7 +594,8 @@ class App:
             return "Patch only  ·  press Run to start"
         enc = ENCODERS.get(self.encoder.get(), self.encoder.get())
         model = self.model.get().removeprefix("rife-")
-        return f"{fps} fps  ·  {model}  ·  {enc}  ·  CQ {self.cq.get()}  ·  press Run"
+        enh = "  ·  +Clarity" if self.enhance.get() == "1" else ""
+        return f"{fps} fps  ·  {model}  ·  {enc}  ·  CQ {self.cq.get()}{enh}  ·  press Run"
 
     def update_staged_summary(self):
         if not self.staged:
@@ -627,7 +668,8 @@ class App:
         # the handler-names choice has no control in this window: it is taken as the popup left it
         service.submit(src, src.name, {"fps": self.fps.get(), "model": self.model.get(),
                                        "encoder": self.encoder.get(), "cq": self.cq.get(),
-                                       "coremedia": service.current_options()[0].get("coremedia", 0)})
+                                       "coremedia": service.current_options()[0].get("coremedia", 0),
+                                       "enhance": int(self.enhance.get())})
 
     def cancel(self, job):
         """Stop one video: a waiting one is dropped, a rendering one has its current step killed."""
@@ -700,7 +742,14 @@ class App:
                 self.cards[job.id] = self.card(job)
             card = self.cards[job.id]
             if job.stage == "done":
-                shown = ("Done", GREEN, 100, f"Saved: {job.detail}", "")
+                r = job.result or {}
+                if r.get("backend") and r.get("elapsed_s") is not None:
+                    tag = "TRT" if r["backend"] == "trt" else "VK" if r["backend"] == "vulkan" else "ENC"
+                    mb = (r.get("size") or 0) / (1024 * 1024)
+                    stats = f"{tag} · {r['elapsed_s']:.1f}s · {r.get('render_fps', 0)} fps · {mb:.1f} MB"
+                    shown = ("Done", GREEN, 100, f"{stats}\nSaved: {job.detail}", "")
+                else:
+                    shown = ("Done", GREEN, 100, f"Saved: {job.detail}", "")
             elif job.stage == "error":
                 again = bool(job.spec) and Path(job.spec["src"]).is_file()
                 shown = ("Failed", RED, 100, job.detail, "Retry" if again else "")

@@ -36,12 +36,13 @@ const engine = {
   checked: false,
   online: false,
   gpu: "",
+  backend: "",
   busy: false,
   queue: 0,
   loaded: false,
   synced: false,
-  models: ["rife-v4.6", "rife-v4"],
-  defaultModel: "rife-v4.6",
+  models: ["rife-v4.25", "rife-v4.6"],
+  defaultModel: "rife-v4.25",
   encoders: [...C.ENCODERS],
   cq: { ...C.CQ },
   coremedia: false
@@ -150,7 +151,8 @@ function render() {
   if (advSum) {
     const shortModel = String(model || "").replace(/^rife-/, "");
     const encLabel = ENCODER_LABEL[settings.gpuEncoder] || settings.gpuEncoder;
-    advSum.textContent = `${shortModel}  ·  ${encLabel}  ·  CQ ${settings.gpuCq}`;
+    const enhTag = settings.gpuEnhance ? "  ·  +Clarity" : "";
+    advSum.textContent = `${shortModel}  ·  ${encLabel}  ·  CQ ${settings.gpuCq}${enhTag}`;
   }
   fillSeg(
     $("optModel"),
@@ -178,6 +180,7 @@ function render() {
     cq.value = settings.gpuCq;
     $("cqCap").textContent = `Quality  ·  CQ ${settings.gpuCq}  (lower = better)`;
   }
+  fillSeg($("optEnhance"), ON_OFF, settings.gpuEnhance, (value) => saveShared({ gpuEnhance: value }));
   fillSeg($("optCoreMedia"), ON_OFF, settings.gpuCoreMedia, (value) => saveShared({ gpuCoreMedia: value }));
   $("coreMediaCap").textContent = engine.coremedia ? "Apple handler names  ·  iPhone-style" : "Apple handler names  ·  not offered by this app";
   $("optCoreMedia").dataset.off = String(!engine.coremedia);
@@ -197,11 +200,12 @@ function render() {
   $("injectState").dataset.tone = tab.checkTone || "";
   $("injectRun").disabled = locked;
 
+  const backendTag = engine.backend === "trt" ? "  ·  TRT" : engine.backend === "vulkan" ? "  ·  VK" : "";
   // header line + the two status rows
   $("engineLine").textContent = !engine.checked
     ? "looking for app…"
     : engine.online
-      ? `${engine.gpu || "GPU"}  ·  :${C.APP_PORT}`
+      ? `${engine.gpu || "GPU"}${backendTag}  ·  :${C.APP_PORT}`
       : `app offline  ·  :${C.APP_PORT}`;
 
   $("jobTab").dataset.tone = tab.kind;
@@ -408,6 +412,7 @@ const checkEngine = single(async function readEngine() {
     const status = await fetchJson("/status");
     engine.online = Boolean(status && status.ok);
     engine.gpu = status.gpu && status.gpu !== "unknown" ? status.gpu : "";
+    engine.backend = typeof status.backend === "string" ? status.backend : "";
     engine.busy = Boolean(status.busy);
     engine.queue = Number(status.queue) || 0;
   } catch (_) {

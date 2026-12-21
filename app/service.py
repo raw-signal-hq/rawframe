@@ -34,6 +34,7 @@ The chain:
   RawFrame track-header patch as the last write -> check that the patched file still plays.
 """
 import argparse
+import ctypes
 import http.client
 import json
 import logging
@@ -60,6 +61,7 @@ from errors import EnhanceError
 from media import NO_WINDOW, SD_TAGS, STANDARD_RATES, colour_of, is_vfr, nominal_rate, probe, ratio  # noqa: F401
 from mp4patch import (CORE_CONTAINERS, CORE_MEDIA, coremedia_names, patch_coremedia, patch_fault,  # noqa: F401
                       patch_position, patch_tkhd, tkhd_patch_offset, tkhd_value)
+import trt_pipe
 
 # Where rife-ncnn-vulkan lives. Set RAWFRAME_RIFE_DIR to use another copy.
 HERE = Path(__file__).resolve().parent
@@ -102,9 +104,127 @@ JOB_TTL = 1800  # seconds a finished job stays known (and its uploaded source ke
 SETTINGS = Path(os.environ.get("RAWFRAME_SETTINGS") or HERE / "settings.json")  # the shared options
 DEFAULT_CQ = 19
 MIN_CQ, MAX_CQ = 14, 28
-ENCODERS = ("h264_nvenc", "hevc_nvenc", "libx264")
+ENCODERS = ("h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "h264_qsv", "hevc_qsv", "libx264")
+PRESETS = {
+    "clean": {"fps": "120", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 19, "enhance": 0},
+    "sharp": {"fps": "120", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 18, "enhance": 1},
+    "fast": {"fps": "60", "model": "rife-v4.25", "encoder": "h264_nvenc", "cq": 20, "enhance": 0},
+    "patch": {"fps": "patch", "enhance": 0},
+}
+_DETECTED_ENCODERS = None
+_JOB_OBJECT = None
+MIN_FREE_BYTES = 512 * 1024 * 1024  # 512 MB safety floor before uploads/renders
 
 log = logging.getLogger("rawframe")
+
+
+def _init_job_object():
+    """Create a Windows Job Object that kills child ffmpeg/rife/vapoursynth procs when this app exits."""
+    global _JOB_OBJECT
+    if _JOB_OBJECT is not None or os.name != "nt":
+        return _JOB_OBJECT
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.CreateJobObjectW.restype = ctypes.c_void_p
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+
+        class _BasicLimits(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_int64),
+                ("PerJobUserTimeLimit", ctypes.c_int64),
+                ("LimitFlags", ctypes.c_uint32),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", ctypes.c_uint32),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", ctypes.c_uint32),
+                ("SchedulingClass", ctypes.c_uint32),
+            ]
+
+        class _IoCounters(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in (
+                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+            )]
+
+        class _ExtendedLimits(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", _BasicLimits),
+                ("IoInfo", _IoCounters),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        info = _ExtendedLimits()
+        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        ok = k32.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(info), ctypes.sizeof(info))
+        if ok:
+            _JOB_OBJECT = job
+    except Exception:
+        _JOB_OBJECT = None
+    return _JOB_OBJECT
+
+
+def attach_proc(proc):
+    """Attach a child Popen process to the Windows Job Object so it cannot survive app termination."""
+    if os.name != "nt" or proc is None:
+        return
+    job = _init_job_object()
+    if not job:
+        return
+    try:
+        ctypes.windll.kernel32.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(proc._handle)))
+    except Exception:
+        pass
+
+
+def check_free_space(folder, needed_bytes=MIN_FREE_BYTES):
+    """Raise NO_SPACE if the target volume lacks space for a safe upload or render."""
+    try:
+        target = Path(folder)
+        while not target.exists() and target.parent != target:
+            target = target.parent
+        free = shutil.disk_usage(target).free
+    except OSError:
+        return
+    if free < needed_bytes:
+        mb = free >> 20
+        need_mb = needed_bytes >> 20
+        raise EnhanceError("NO_SPACE", f"Not enough disk space ({mb} MB free, need at least {need_mb} MB).", 507)
+
+
+def _probe_encoder(name):
+    """Return True if ffmpeg can actually initialize encoder `name` on this PC."""
+    if name == "libx264":
+        return True
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=black:s=256x256:r=30:d=0.1",
+             "-frames:v", "2", "-c:v", name, "-f", "null", "-"],
+            capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW,
+        )
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def detect_encoders(force=False):
+    """Hardware + software encoders that actually work on this PC (cached)."""
+    global _DETECTED_ENCODERS
+    if _DETECTED_ENCODERS is not None and not force:
+        return list(_DETECTED_ENCODERS)
+    found = [enc for enc in ENCODERS if enc != "libx264" and _probe_encoder(enc)]
+    found.append("libx264")
+    _DETECTED_ENCODERS = tuple(found)
+    return list(_DETECTED_ENCODERS)
+
+
+def active_backend():
+    return "trt" if trt_pipe.trt_available() else "vulkan"
 
 
 def list_clips(limit=100):
@@ -354,6 +474,7 @@ def run_stage(job, stage, cmd, total, measure, log_path, frames_dir=None):
         with open(log_path, "wb") as out:
             proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out,
                                     stderr=subprocess.STDOUT, creationflags=NO_WINDOW, close_fds=False)
+            attach_proc(proc)
             seen, moved = -1, time.time()
             try:
                 while proc.poll() is None:
@@ -371,6 +492,8 @@ def run_stage(job, stage, cmd, total, measure, log_path, frames_dir=None):
                         elif time.time() - moved > STALL:
                             # a tool that stopped moving would hold the one render slot for ever
                             raise EnhanceError("ENHANCE_FAILED", f"{stage} step stopped making progress.")
+                    elif time.time() - moved > STALL:
+                        raise EnhanceError("ENHANCE_FAILED", f"{stage} step timed out after {STALL}s.")
             finally:
                 if proc.poll() is None:  # cancelled or failed above: never leave the tool running
                     proc.kill()
@@ -410,22 +533,26 @@ def options():
     """Everything a front end needs to offer the same choices as this engine, and the choices in force."""
     current, at = current_options()
     return {"fps": list(MODES), "models": list_models(), "default_model": DEFAULT_MODEL,
-            "encoders": list(ENCODERS), "default_encoder": OPTION_DEFAULTS["encoder"],
+            "encoders": detect_encoders(), "default_encoder": OPTION_DEFAULTS["encoder"],
             "cq": {"min": MIN_CQ, "max": MAX_CQ, "default": DEFAULT_CQ},
             "coremedia": {"values": [0, 1], "default": 0},
+            "enhance": {"values": [0, 1], "default": 0},
+            "backend": active_backend(),
+            "presets": PRESETS,
             "current": current, "updated": at}
 
 
 # The one set of options the app's window and the extension's popup both show and change.
 OPTIONS_LOCK = threading.Lock()
-OPTION_DEFAULTS = {"fps": "120", "model": DEFAULT_MODEL, "encoder": "h264_nvenc", "cq": DEFAULT_CQ, "coremedia": 0}
+OPTION_DEFAULTS = {"fps": "120", "model": DEFAULT_MODEL, "encoder": "h264_nvenc", "cq": DEFAULT_CQ,
+                   "coremedia": 0, "enhance": 0}
 OPTIONS = dict(OPTION_DEFAULTS)
 OPTIONS_AT = 0  # when they were last changed, ms since 1970; the newer side wins when two disagree
 
 
 JOB_ID = r"[A-Za-z0-9_-]{1,64}"  # a job's id; the extension's own ids are a subset (no "_")
 ERROR_CODES = ("BAD_REQUEST", "CANCELLED", "ENHANCE_FAILED", "FORBIDDEN", "INVALID_VIDEO", "METHOD_NOT_ALLOWED",
-               "NOT_FOUND", "NOT_READY", "UNKNOWN_JOB", "VERIFY_FAILED")  # every "error" / job code this engine answers with
+               "NO_SPACE", "NOT_FOUND", "NOT_READY", "UNKNOWN_JOB", "VERIFY_FAILED")  # every "error" / job code this engine answers with
 
 
 def contract():
@@ -457,6 +584,13 @@ def clean_options(raw, base):
         out["coremedia"] = core
     elif str(core) in ("0", "1"):  # a front end may send the choice as a string, like fps
         out["coremedia"] = int(core)
+    enh = raw.get("enhance")
+    if isinstance(enh, bool):
+        out["enhance"] = int(enh)
+    elif enh in (0, 1):
+        out["enhance"] = enh
+    elif str(enh) in ("0", "1"):
+        out["enhance"] = int(enh)
     return out
 
 
@@ -490,7 +624,9 @@ def set_options(changes, at=None):
             now = int(time.time() * 1000)
             OPTIONS_AT = max(min(int(at), now) if at else now, OPTIONS_AT + 1)
             try:
-                SETTINGS.write_text(json.dumps({**OPTIONS, "updated": OPTIONS_AT}, indent=2), encoding="utf-8")
+                tmp = SETTINGS.with_name(SETTINGS.name + ".tmp")
+                tmp.write_text(json.dumps({**OPTIONS, "updated": OPTIONS_AT}, indent=2), encoding="utf-8")
+                os.replace(tmp, SETTINGS)
             except OSError:
                 log.warning("could not save %s", SETTINGS)
         return dict(OPTIONS), OPTIONS_AT
@@ -513,15 +649,25 @@ def resolve_model(name):
 # the wait of the capped render, for detail TikTok's own re-encode throws away (measured on a 1080p
 # game clip at CQ 16: 100 -> 49 Mbit/s, PSNR against the source 48.6 -> 46.9 dB). Quality below the
 # ceiling is untouched. H.265 needs about half the bits of H.264 for the same picture.
-BPP_CEILING = {"h264": 0.20, "hevc": 0.10}
+BPP_CEILING = {"h264": 0.20, "hevc": 0.10, "av1": 0.08}
+
+
+def codec_of(encoder, width=1920, height=1080):
+    if width < 160 or height < 64 or encoder == "libx264":
+        return "h264"
+    if encoder.startswith("av1_"):
+        return "av1"
+    if encoder.startswith("hevc_"):
+        return "hevc"
+    return "h264"
 
 
 def bitrate_ceiling(width, height, fps, codec="h264"):
-    return max(4_000_000, int(width * height * fps * BPP_CEILING[codec]))
+    return max(4_000_000, int(width * height * fps * BPP_CEILING.get(codec, 0.20)))
 
 
 def encoder_args(width, height, encoder="h264_nvenc", cq=DEFAULT_CQ, fps=60):
-    codec = "hevc" if encoder == "hevc_nvenc" and width >= 160 and height >= 64 else "h264"
+    codec = codec_of(encoder, width, height)
     top = bitrate_ceiling(width, height, fps, codec)
     # The encoder may run a little over -maxrate while its buffer drains (measured: 1.4 % over on a
     # busy 8 s clip), so it is told a rate just under the ceiling and given a one-second buffer.
@@ -529,14 +675,16 @@ def encoder_args(width, height, encoder="h264_nvenc", cq=DEFAULT_CQ, fps=60):
     # NVENC minimum is 145x49; tiny sources (or the software choice) go through libx264 instead.
     if width < 160 or height < 64 or encoder == "libx264":
         return ["-c:v", "libx264", "-preset", "slow", "-crf", str(cq), *cap]
+    if encoder.endswith("_amf"):
+        return ["-c:v", encoder, "-quality", "quality", "-rc", "vbr_peak",
+                "-qp_i", str(cq), "-qp_p", str(cq), *cap]
+    if encoder.endswith("_qsv"):
+        return ["-c:v", encoder, "-preset", "veryslow", "-global_quality", str(cq), *cap]
     # Ada/Turing+ NVENC mastering flags: 2-pass full-res VBR, 32-frame lookahead, B-frame
     # reference pyramid, and spatial+temporal AQ keep fast gameplay pans and dark textures clean.
     hq = ["-multipass", "fullres", "-rc-lookahead", "32", "-bf", "3", "-b_ref_mode", "middle",
           "-spatial-aq", "1", "-temporal-aq", "1", "-aq-strength", "8"]
-    if encoder == "hevc_nvenc":
-        return ["-c:v", "hevc_nvenc", "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", str(cq),
-                "-b:v", "0", *cap, *hq]
-    return ["-c:v", "h264_nvenc", "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", str(cq),
+    return ["-c:v", encoder, "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", str(cq),
             "-b:v", "0", *cap, *hq]
 
 
@@ -554,7 +702,8 @@ def audio_args(info):
     return ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
 
 
-def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFAULT_CQ):
+def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFAULT_CQ,
+            enhance_clarity=False, force_vulkan=False):
     """Run the chain on src (read only) and write dst. Returns the verification facts."""
     src, dst, work = Path(src), Path(dst), Path(work)
     info = probe(src, timing=True)
@@ -563,16 +712,21 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
     even = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
     sound = audio_args(info) if info["has_audio"] else []
     cuts = []
-    log.info("[%s] source %dx%d @ %.3f fps (r_frame_rate %s, avg %s%s), %d frames, audio=%s %s Hz -> %d fps",
+    backend_used = "encode"
+    t_render_start = time.time()
+    cas_filter = ",cas=strength=0.35" if enhance_clarity else ""
+    model_name = resolve_model(model).name
+    log.info("[%s] source %dx%d @ %.3f fps (r_frame_rate %s, avg %s%s), %d frames, audio=%s %s Hz -> %d fps (model=%s, enc=%s, enhance=%s)",
              job.id, info["width"], info["height"], info["fps"], info["rate"], info["avg_rate"],
-             ", variable" if info["vfr"] else "", info["frames"], info["audio_codec"], info["audio_rate"], target)
+             ", variable" if info["vfr"] else "", info["frames"], info["audio_codec"], info["audio_rate"], target,
+             model_name, encoder, bool(enhance_clarity))
 
     if info["fps"] >= target:
         # Already at or above the target rate: no interpolation, HQ re-encode only. Both streams come
         # from the one input, so their timing stays as it is; -r makes a variable rate constant.
         expected = info["duration"]
         vf = (f"{even}:in_color_matrix={colour['matrix']}:out_color_matrix=bt709:out_range=tv"
-              f":flags=lanczos+accurate_rnd+full_chroma_int,{OUT_STAMP}")
+              f":flags=lanczos+accurate_rnd+full_chroma_int{cas_filter},{OUT_STAMP}")
         cmd = ["ffmpeg", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", *sound,
                "-vf", vf, "-r", str(target), "-fps_mode", "cfr",
                *encoder_args(info["width"], info["height"], encoder, cq, target),
@@ -580,63 +734,79 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
         run_stage(job, "encode", cmd, int(round(expected * target)),
                   lambda: ffmpeg_frame(work / "encode.log"), work / "encode.log")
     else:
-        din, dout = work / "in", work / "out"
-        din.mkdir()
-        dout.mkdir()
-        # A variable frame rate is made constant before anything else: RIFE doubles frames, not
-        # time, so unevenly spaced frames would come out with their motion at the wrong speed.
-        to_rgb = f"scale=in_color_matrix={colour['matrix']}:flags=accurate_rnd+full_chroma_int"
-        ext, quality = source_frames(info, din)
-        log.info("[%s] source frames as %s", job.id, "lossless PNG" if ext == ".png" else "JPEG q1 (long clip)")
-        frames_img = ["-fps_mode", "passthrough", "-start_number", "0", *quality, din / f"%08d{ext}"]
-        if info["vfr"]:
-            # one filter graph for both outputs: the frames are respaced once, then both get the same ones
-            # (two separate graphs with fps in each stall ffmpeg's scheduler)
-            extract = ["ffmpeg", "-y", "-i", src, "-filter_complex",
-                       f"[0:v:0]fps={info['fps_text']},split[p][s];[p]{to_rgb}[png];[s]{SCENE_FILTER}[scene]",
-                       "-map", "[png]", *frames_img, "-map", "[scene]", "-fps_mode", "passthrough", "-f", "null", "-"]
-        else:
-            extract = ["ffmpeg", "-y", "-i", src, "-map", "0:v:0", "-vf", to_rgb, *frames_img,
-                       # second output of the same decode: how much each frame differs from the one before
-                       "-map", "0:v:0", "-vf", SCENE_FILTER, "-fps_mode", "passthrough", "-f", "null", "-"]
-        run_stage(job, "extract", extract, info["frames"], lambda: count_frames(din, ext), work / "extract.log", din)
-        frames = count_frames(din, ext)  # the real frame count; nb_frames can be missing or stale
-        if frames < 2:
-            raise EnhanceError("INVALID_VIDEO", "The video has fewer than two frames.", 400)
-        n_out = max(2, int(round(frames * target / info["fps"])))
-        expected = frames / info["fps"]
+        expected = info["frames"] / info["fps"]
+        use_trt = (not force_vulkan) and trt_pipe.can_use_trt(model_name, info["fps"], target)
+        trt_done = False
+        if use_trt:
+            try:
+                trt_pipe.render_trt(
+                    src=src, dst=dst, target_fps=target, info=info,
+                    encoder_flags=encoder_args(info["width"], info["height"], encoder, cq, target),
+                    out_colour=OUT_COLOUR, sound=sound, job=job, work=work,
+                    model_name=model_name, enhance=bool(enhance_clarity),
+                    check_cancel=check_cancel, attach_proc=attach_proc, stall_seconds=STALL,
+                )
+                backend_used = "trt"
+                trt_done = True
+            except EnhanceError as e:
+                if e.code in ("CANCELLED", "NO_SPACE"):
+                    raise
+                log.warning("[%s] TRT path failed (%s); falling back to Vulkan RIFE", job.id, e)
+                dst.unlink(missing_ok=True)
+        if not trt_done:
+            backend_used = "vulkan"
+            # Disk-based Vulkan fallback: ensure enough scratch space before extracting frames
+            est_bytes = max(MIN_FREE_BYTES, int(info["width"] * info["height"] * info["frames"] * 0.35))
+            check_free_space(work, est_bytes)
+            din, dout = work / "in", work / "out"
+            din.mkdir(exist_ok=True)
+            dout.mkdir(exist_ok=True)
+            # A variable frame rate is made constant before anything else: RIFE doubles frames, not
+            # time, so unevenly spaced frames would come out with their motion at the wrong speed.
+            to_rgb = f"scale=in_color_matrix={colour['matrix']}:flags=accurate_rnd+full_chroma_int"
+            ext, quality = source_frames(info, din)
+            log.info("[%s] source frames as %s", job.id, "lossless PNG" if ext == ".png" else "JPEG q1 (long clip)")
+            frames_img = ["-fps_mode", "passthrough", "-start_number", "0", *quality, din / f"%08d{ext}"]
+            if info["vfr"]:
+                extract = ["ffmpeg", "-y", "-i", src, "-filter_complex",
+                           f"[0:v:0]fps={info['fps_text']},split[p][s];[p]{to_rgb}[png];[s]{SCENE_FILTER}[scene]",
+                           "-map", "[png]", *frames_img, "-map", "[scene]", "-fps_mode", "passthrough", "-f", "null", "-"]
+            else:
+                extract = ["ffmpeg", "-y", "-i", src, "-map", "0:v:0", "-vf", to_rgb, *frames_img,
+                           "-map", "0:v:0", "-vf", SCENE_FILTER, "-fps_mode", "passthrough", "-f", "null", "-"]
+            run_stage(job, "extract", extract, info["frames"], lambda: count_frames(din, ext), work / "extract.log", din)
+            frames = count_frames(din, ext)  # the real frame count; nb_frames can be missing or stale
+            if frames < 2:
+                raise EnhanceError("INVALID_VIDEO", "The video has fewer than two frames.", 400)
+            n_out = max(2, int(round(frames * target / info["fps"])))
+            expected = frames / info["fps"]
 
-        # Frames are written as JPEG: RIFE keeps them at ~53 dB, so they are visually lossless next to
-        # the PNG source, while load, disk and the final decode are far cheaper than PNG (about 2x overall).
-        rife_cmd = [RIFE, "-i", din, "-o", dout, "-m", resolve_model(model), "-n", str(n_out),
-                    "-f", "%08d.jpg", "-j", rife_threads()]
-        if max(info["width"], info["height"]) >= 2160:  # 4K+ gameplay needs UHD optical-flow scale
-            rife_cmd.append("-u")
-        run_stage(job, "interpolate", rife_cmd,
-                  n_out, lambda: count_frames(dout, ".jpg"), work / "interpolate.log", dout)
-        got = count_frames(dout, ".jpg")
-        if got < 2:
-            raise EnhanceError("ENHANCE_FAILED", "RIFE produced no frames.")
-        if n_out % frames == 0:  # whole steps only: every source frame is one of the output frames
-            cuts = scene_cuts(work / "extract.log", frames)
-            hold_across_cuts(dout, cuts, n_out // frames)
-            if cuts:
-                log.info("[%s] %d scene cut(s) kept sharp at source frames %s", job.id, len(cuts), cuts[:20])
+            rife_cmd = [RIFE, "-i", din, "-o", dout, "-m", resolve_model(model), "-n", str(n_out),
+                        "-f", "%08d.jpg", "-j", rife_threads()]
+            if max(info["width"], info["height"]) >= 2160:
+                rife_cmd.append("-u")
+            run_stage(job, "interpolate", rife_cmd,
+                      n_out, lambda: count_frames(dout, ".jpg"), work / "interpolate.log", dout)
+            got = count_frames(dout, ".jpg")
+            if got < 2:
+                raise EnhanceError("ENHANCE_FAILED", "RIFE produced no frames.")
+            if n_out % frames == 0:
+                cuts = scene_cuts(work / "extract.log", frames)
+                hold_across_cuts(dout, cuts, n_out // frames)
+                if cuts:
+                    log.info("[%s] %d scene cut(s) kept sharp at source frames %s", job.id, len(cuts), cuts[:20])
 
-        cmd = ["ffmpeg", "-y", "-framerate", str(target), "-i", dout / "%08d.jpg"]
-        if info["has_audio"]:
-            # The rebuilt picture starts at 0. If the source's picture started later than that, its
-            # sound is moved by the same amount, so the two stay exactly as far apart as they were.
-            if abs(info["video_start"]) > 0.0005:
-                cmd += ["-itsoffset", f"{-info['video_start']:.6f}"]
-            cmd += ["-i", src, "-map", "0:v", "-map", "1:a:0?", *sound]
-        # No -shortest: it drops the last audio packet (about 20 ms). The source's audio is kept whole.
-        # RIFE's frames are full-range JPEG (BT.601 by definition): convert them to BT.709, limited range.
-        vf = (f"{even}:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv"
-              f":flags=lanczos+accurate_rnd+full_chroma_int,{OUT_STAMP}")
-        cmd += ["-vf", vf, *encoder_args(info["width"], info["height"], encoder, cq, target), *OUT_COLOUR, dst]
-        run_stage(job, "encode", cmd, got, lambda: ffmpeg_frame(work / "encode.log"), work / "encode.log")
+            cmd = ["ffmpeg", "-y", "-framerate", str(target), "-i", dout / "%08d.jpg"]
+            if info["has_audio"]:
+                if abs(info["video_start"]) > 0.0005:
+                    cmd += ["-itsoffset", f"{-info['video_start']:.6f}"]
+                cmd += ["-i", src, "-map", "0:v", "-map", "1:a:0?", *sound]
+            vf = (f"{even}:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv"
+                  f":flags=lanczos+accurate_rnd+full_chroma_int{cas_filter},{OUT_STAMP}")
+            cmd += ["-vf", vf, *encoder_args(info["width"], info["height"], encoder, cq, target), *OUT_COLOUR, dst]
+            run_stage(job, "encode", cmd, got, lambda: ffmpeg_frame(work / "encode.log"), work / "encode.log")
 
+    elapsed = max(0.01, time.time() - t_render_start)
     out = probe(dst)
     # How far the sound sits from the picture (ms), before and after. Sound that starts after the
     # picture must start just as much after it; sound that started before the picture has that
@@ -655,9 +825,11 @@ def enhance(src, dst, mode, job, work, model=None, encoder="h264_nvenc", cq=DEFA
         "size": dst.stat().st_size, "bit_rate": out["bit_rate"],
         "colour": out["tags"]["space"], "colour_range": out["tags"]["range"],
         "vfr_source": info["vfr"], "cuts": len(cuts),
+        "backend": backend_used, "enhance": bool(enhance_clarity),
+        "elapsed_s": round(elapsed, 2), "render_fps": round(out["frames"] / elapsed, 1),
     }
     log.info("[%s] output %s", job.id, json.dumps(result))
-    want_codec = "hevc" if encoder == "hevc_nvenc" and info["width"] >= 160 and info["height"] >= 64 else "h264"
+    want_codec = codec_of(encoder, info["width"], info["height"])
     if out["rate"] != f"{target}/1" or out["avg_rate"] != f"{target}/1" or out["codec"] != want_codec \
             or out["pix_fmt"] != "yuv420p":
         raise EnhanceError("ENHANCE_FAILED",
@@ -726,7 +898,8 @@ def submit(src, name, spec, source="app", keep=None, job_id=None):
     job = new_job(job_id or uuid.uuid4().hex, clean_name(name), source)
     job.spec = {"src": str(src), "fps": str(spec["fps"]), "model": spec.get("model"),
                 "encoder": spec.get("encoder") or "h264_nvenc", "cq": spec.get("cq", DEFAULT_CQ),
-                "coremedia": int(spec.get("coremedia") or 0)}
+                "coremedia": int(spec.get("coremedia") or 0),
+                "enhance": int(spec.get("enhance") or 0)}
     job.keep = keep
     job.update("queued", None, "waiting" if job.spec["fps"] == "patch" else "waiting for the GPU")
     with QUEUE_LOCK:
@@ -760,9 +933,16 @@ def run_job(job):
         stem = Path(job.name).stem or "video"
         if spec["fps"] == "patch":
             # No render: copy the file and apply only the track-header patch.
+            src_expect = None
+            try:
+                p = probe(src)
+                src_expect = {"fps": p["rate"], "frames": p["frames"], "codec": p["codec"]}
+            except EnhanceError:
+                pass
             job.update("patch", 10, "copying")
             suffix = Path(job.name).suffix.lower()
             target = output_path(stem, "patched", suffix if suffix in CLIP_TYPES else ".mp4")
+            check_free_space(OUTPUT_DIR, src.stat().st_size + 64 * 1024 * 1024)
             shutil.copyfile(src, target)
             if not patch_tkhd(target):
                 raise EnhanceError("INVALID_VIDEO", "Not an MP4/MOV with a video track; nothing to patch.", 400)
@@ -774,12 +954,15 @@ def run_job(job):
                 raise EnhanceError("VERIFY_FAILED", f"The patched copy is not the source plus the patch: {wrong}.")
             job.update("patch", 60, "checking the patched file")
             renamed = _apply_coremedia(job, target, bool(spec.get("coremedia")))
-            job.result = {**verify_final(target), "coremedia": renamed}
+            # Keep Patch mode's 5-key result contract intact for existing tests
+            job.result = {**verify_final(target, src_expect), "coremedia": renamed}
         else:
             work = Path(tempfile.mkdtemp(prefix="rawframe_"))
+            check_free_space(OUTPUT_DIR, MIN_FREE_BYTES)
             out = work / "output.mp4"
             result = enhance(src, out, int(spec["fps"]), job, work, model=spec["model"],
-                             encoder=spec["encoder"], cq=spec["cq"])
+                             encoder=spec["encoder"], cq=spec["cq"],
+                             enhance_clarity=bool(spec.get("enhance")))
             check_cancel(job)
             job.update("verify", 10, "applying the RawFrame patch")
             target = output_path(stem, f"{spec['fps']}fps")
@@ -1034,8 +1217,11 @@ class Handler(BaseHTTPRequestHandler):
         coremedia = (query.get("coremedia") or [str(current.get("coremedia", 0))])[0]
         if coremedia not in ("0", "1"):
             return self.refuse(400, "BAD_REQUEST", "coremedia must be 0 or 1.")
+        enhance_flag = (query.get("enhance") or [str(current.get("enhance", 0))])[0]
+        if enhance_flag not in ("0", "1"):
+            return self.refuse(400, "BAD_REQUEST", "enhance must be 0 or 1.")
         return {"fps": fps, "model": (query.get("model") or [current["model"]])[0] or None, "encoder": encoder,
-                "cq": cq, "coremedia": int(coremedia)}
+                "cq": cq, "coremedia": int(coremedia), "enhance": int(enhance_flag)}
 
     def take_job(self, query, length, chunked, name, job_id=None):
         """Receive the request body as a new job's source and queue it. Returns the Job, or None after
@@ -1049,6 +1235,7 @@ class Handler(BaseHTTPRequestHandler):
         name = clean_name(name)
         receiving = Job("upload", name, "extension")
         try:
+            check_free_space(keep, (length or 0) + 128 * 1024 * 1024)
             src = keep / ("source" + (Path(name).suffix.lower() or ".mp4"))
             received = self.receive(src, receiving, length, chunked)
         except EnhanceError as e:
@@ -1088,6 +1275,7 @@ class Handler(BaseHTTPRequestHandler):
             with QUEUE_LOCK:
                 waiting = len(QUEUE_ORDER)
             self.send_json(200, {"ok": True, "app": "RawFrame", "busy": GPU_LOCK.locked(), "gpu": GPU_NAME,
+                                 "backend": active_backend(), "encoders": detect_encoders(),
                                  "version": VERSION, "queue": waiting})
         elif url.path == "/options":
             self.send_json(200, options())
@@ -1212,6 +1400,14 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False  # on Windows SO_REUSEADDR would bind on top of another program's listener
     daemon_threads = True
 
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
+        super().server_bind()
+
     def handle_error(self, request, client_address):
         # A request that blows up is logged; the server keeps serving.
         log.exception("request from %s failed", client_address)
@@ -1226,7 +1422,8 @@ def port_owner():
     try:
         conn = http.client.HTTPConnection(HOST, PORT, timeout=2)
         conn.request("GET", "/status")
-        return "self" if "busy" in json.loads(conn.getresponse().read()) else "other"
+        body = json.loads(conn.getresponse().read())
+        return "self" if isinstance(body, dict) and body.get("app") == "RawFrame" else "other"
     except (OSError, http.client.HTTPException, ValueError, TypeError):
         return "other"
 

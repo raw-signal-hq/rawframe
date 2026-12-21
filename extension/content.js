@@ -23,7 +23,7 @@
   // changes them. Every option a render is asked for with (renderParams) has to be among them:
   // one that is missing here never arrives, whatever the popup shows.
   const DEFAULTS = Object.fromEntries(
-    ["enabled", "mode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuFallback", "badge", "badgeMin"].map((key) => [key, C.SETTINGS[key]])
+    ["enabled", "mode", "gpuFps", "gpuModel", "gpuEncoder", "gpuCq", "gpuCoreMedia", "gpuEnhance", "gpuFallback", "badge", "badgeMin"].map((key) => [key, C.SETTINGS[key]])
   );
   // The only page RawFrame acts on (hooks.js carries the same test).
   const UPLOAD_PATH = C.UPLOAD_PATH;
@@ -663,6 +663,7 @@
     VERIFY_FAILED: "The render did not pass the app's check",
     UNKNOWN_JOB: "The app no longer knows this render",
     CANCELLED: "Render was cancelled in the app",
+    NO_SPACE: "Not enough free disk space in the RawFrame folder",
     FILE_TOO_LARGE: "Render is too large for browser transfer — upload it from the RawFrame folder",
     NETWORK_ERROR: "Lost connection to the app"
   };
@@ -700,6 +701,7 @@
     const cq = Math.round(Number(settings.gpuCq));
     if (cq >= C.CQ.min && cq <= C.CQ.max) params.cq = String(cq);
     params.coremedia = settings.gpuCoreMedia ? "1" : "0";
+    params.enhance = settings.gpuEnhance ? "1" : "0";
     return params;
   }
 

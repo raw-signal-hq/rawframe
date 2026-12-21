@@ -29,6 +29,17 @@
   const ENCODERS = C.ENCODERS;
   const NAME = C.FILE_NAME; // a plain Windows file name, no path
   const MAX_BRIDGE_BYTES = 700 * 1024 * 1024; // 700 MB cap to prevent browser tab OOM
+  const activeControllers = new Map();
+
+  function abortAll() {
+    for (const controller of activeControllers.values()) {
+      try { controller.abort(); } catch (_) {}
+    }
+    activeControllers.clear();
+  }
+
+  window.addEventListener("pagehide", abortAll);
+  window.addEventListener("beforeunload", abortAll);
   const STALL_MS = 30000; // abort a stalled video transfer after 30 s with no bytes
 
   async function readBlobSafely(response, controller) {
@@ -107,6 +118,10 @@
       if (params.coremedia !== "0" && params.coremedia !== "1") return null;
       query.set("coremedia", params.coremedia);
     }
+    if (params.enhance !== undefined) {
+      if (params.enhance !== "0" && params.enhance !== "1") return null;
+      query.set("enhance", params.enhance);
+    }
     return query.toString();
   }
 
@@ -125,20 +140,30 @@
     }
     if (request.op === "jobFile" && ID.test(request.id)) {
       const controller = new AbortController();
-      const response = await fetch(`${APP}/jobs/${request.id}/file`, { cache: "no-store", signal: controller.signal });
-      if (response.ok) return readBlobSafely(response, controller);
-      return { ok: false, status: response.status, body: await response.json().catch(() => null) };
+      if (request.n !== undefined) activeControllers.set(request.n, controller);
+      try {
+        const response = await fetch(`${APP}/jobs/${request.id}/file`, { cache: "no-store", signal: controller.signal });
+        if (response.ok) return await readBlobSafely(response, controller);
+        return { ok: false, status: response.status, body: await response.json().catch(() => null) };
+      } finally {
+        if (request.n !== undefined) activeControllers.delete(request.n);
+      }
     }
     // one clip out of the app's own output folder (the popup's Upload button)
     if (request.op === "clip" && typeof request.name === "string" && NAME.test(request.name)) {
       const controller = new AbortController();
-      const response = await fetch(`${APP}/clip?name=${encodeURIComponent(request.name)}`, {
-        method: "POST",
-        cache: "no-store",
-        signal: controller.signal
-      });
-      if (response.ok) return readBlobSafely(response, controller);
-      return { ok: false, status: response.status, body: await response.json().catch(() => null) };
+      if (request.n !== undefined) activeControllers.set(request.n, controller);
+      try {
+        const response = await fetch(`${APP}/clip?name=${encodeURIComponent(request.name)}`, {
+          method: "POST",
+          cache: "no-store",
+          signal: controller.signal
+        });
+        if (response.ok) return await readBlobSafely(response, controller);
+        return { ok: false, status: response.status, body: await response.json().catch(() => null) };
+      } finally {
+        if (request.n !== undefined) activeControllers.delete(request.n);
+      }
     }
     throw new Error("bad request");
   }
@@ -155,6 +180,14 @@
     bound = true;
     port.onmessage = async (message) => {
       const request = message.data || {};
+      if (request.op === "abort") {
+        const ctrl = activeControllers.get(request.target);
+        if (ctrl) {
+          try { ctrl.abort(); } catch (_) {}
+          activeControllers.delete(request.target);
+        }
+        return;
+      }
       try {
         port.postMessage({ n: request.n, ...(await serve(request)) });
       } catch (error) {
